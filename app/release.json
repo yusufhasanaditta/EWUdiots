@@ -1,8 +1,9 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "Background notifications: get team messages even when the app is closed (web and installed web app)"
+    "Advising Planner: Choose class gap preferences (back-to-back, 15–30m, 30–60m, 60m+) with intelligent routine generation",
+    "Advising Planner: Select and filter by faculty, section pinning, and semester-specific course schedules"
   ],
-  "minVersion": "2.12.0",
+  "minVersion": "2.41.0",
   "extension": "1.8.0"
 }

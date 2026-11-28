@@ -81,7 +81,7 @@ const KEY = "ewudiots.v2";
 const blank = () => ({
   profile: null, routine: [], routineSem: "", dropped: [], grades: [], tasks: [], attendance: {}, marks: {},
   faculty: {}, payments: { schedule: [], fees: {} }, degree: [], rules: {}, recommended: [],
-  planner: { courses: [], pins: {}, offered: null, offeredSem: "", filters: { noEarly: false, hideFull: true, daysOff: [] }, saved: [] },
+  planner: { courses: [], pins: {}, offered: null, offeredSem: "", filters: { noEarly: false, hideFull: true, daysOff: [], gapPref: "any", fac: "all" }, saved: [], facPref: {} },
   localReviews: {}, theme: "auto", cover: {}, settings: { remindMin: 10, notify: false, alarms: { on: true, offsets: [10], perCourse: {}, ring: true } }, demo: false, lastSync: null, updatedAt: 0,
   role: "student", onboarded: false, bookmarks: { rooms: [], files: [] }, paid: {}, plans: { whatif: [], marks: {} }, log: [], read: {},
   campus: { rooms: [], from: "E1" }, idcard: null,

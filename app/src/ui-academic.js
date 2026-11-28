@@ -144,14 +144,20 @@ export function install(ctx) {
 
   /* ═════════════ ADVISING PLANNER ═════════════ */
   function generateCombos() {
-    const P = S().planner, O = ctx.offered(), F = P.filters, maxPerDay = S().rules.maxPerDay || 0;
+    const P = S().planner, O = ctx.offered(), F = P.filters || {}, maxPerDay = S().rules.maxPerDay || 0;
+    const gapPref = F.gapPref || "any";
+    P.facPref = P.facPref || {};
     const lists = P.courses.map((code) => {
       let secs = O[code]?.sections || [];
       if (P.pins[code]) secs = secs.filter((s) => s.sec === P.pins[code]);
       else {
+        if (P.facPref[code]) {
+          const match = secs.filter((s) => s.faculty === P.facPref[code]);
+          if (match.length) secs = match;
+        }
         if (F.hideFull) secs = secs.filter((s) => s.seats === undefined || s.seats > 0);
         if (F.noEarly) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.s >= 600));
-        if (F.daysOff.length) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => !F.daysOff.includes(b.day)));
+        if (F.daysOff && F.daysOff.length) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => !F.daysOff.includes(b.day)));
       }
       return secs.map((s) => ({ code, s, blocks: ctx.sectionBlocks(code, s) }));
     });
@@ -170,15 +176,39 @@ export function install(ctx) {
     const fac = ctx.facultyIndex();
     return { blocked: [], combos: combos.map((c) => {
       const bl = c.flatMap((o) => o.blocks), days = new Set(bl.map((b) => b.day));
-      let gaps = 0; days.forEach((d) => { const xs = bl.filter((b) => b.day === d).sort((a, b) => a.s - b.s); for (let k = 1; k < xs.length; k++) gaps += Math.max(0, xs[k].s - xs[k - 1].e - 10); });
+      let gaps = 0, gapCount = 0, totalGap = 0, minGap = 9999, maxGap = 0;
+      days.forEach((d) => {
+        const xs = bl.filter((b) => b.day === d).sort((a, b) => a.s - b.s);
+        for (let k = 1; k < xs.length; k++) {
+          const rawGap = Math.max(0, xs[k].s - xs[k - 1].e);
+          totalGap += rawGap;
+          gapCount++;
+          if (rawGap > maxGap) maxGap = rawGap;
+          if (rawGap < minGap) minGap = rawGap;
+          gaps += Math.max(0, rawGap - 10);
+        }
+      });
+      if (gapCount === 0) minGap = 0;
+      const avgGap = gapCount ? Math.round(totalGap / gapCount) : 0;
+      let gapPenalty = 0;
+      if (gapPref === "back-to-back") {
+        gapPenalty = gaps * 2.5;
+      } else if (gapPref === "15-30") {
+        gapPenalty = Math.abs(avgGap - 20) * 2 + (avgGap < 12 ? 40 : 0);
+      } else if (gapPref === "30-60") {
+        gapPenalty = Math.abs(avgGap - 45) * 2 + (avgGap < 20 ? 80 : 0);
+      } else if (gapPref === "60+") {
+        gapPenalty = avgGap < 60 ? (60 - avgGap) * 3 : 0;
+      }
       const rated = c.map((o) => fac.get(o.s.faculty)?.rating).filter(Boolean);
       const rating = rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : 0;
       const early = bl.filter((b) => b.s < 600).length, lastEnd = Math.max(...bl.map((b) => b.e));
       const seats = Math.min(...c.map((o) => o.s.seats ?? 99));
-      return { c, bl, days: days.size, gaps, rating, early, lastEnd, seats, score: days.size * 60 + gaps * 0.5 - rating * 25 + early * 10 };
+      const score = days.size * 60 + (gapPref !== "any" ? gapPenalty * 2 : gaps * 0.5) - rating * 25 + early * 10;
+      return { c, bl, days: days.size, gaps, avgGap, minGap, maxGap, gapCount, rating, early, lastEnd, seats, score };
     }) };
   }
-  let pSort = "best", pDay = "all", pTime = "any", pQ = "", pDept = "", pShow = "all";
+  let pSort = "best", pDay = "all", pTime = "any", pQ = "", pDept = "", pShow = "all", pFac = "all";
   // The plan's courses for the chosen semester that are actually offered and still owed — set by the planner view,
   // read by its mount so the "Build routines from my plan" button can fill the cart in one tap.
   let planCodes = [];
@@ -188,7 +218,19 @@ export function install(ctx) {
     return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || ""; };
   const LOAD = () => ({ min: S().rules.minCredit || 9, max: S().rules.maxCredit || 15 });
   const fmtUpd = (d) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
-  const SORTS = { best: (a, b) => a.score - b.score, gaps: (a, b) => a.gaps - b.gaps || a.score - b.score, early: (a, b) => a.lastEnd - b.lastEnd || a.score - b.score, rating: (a, b) => b.rating - a.rating || a.score - b.score };
+  const SORTS = {
+    best: (a, b) => a.score - b.score,
+    gaps: (a, b) => {
+      const pref = S().planner?.filters?.gapPref || "back-to-back";
+      if (pref === "back-to-back") return a.gaps - b.gaps || a.score - b.score;
+      if (pref === "15-30") return Math.abs(a.avgGap - 20) - Math.abs(b.avgGap - 20) || a.score - b.score;
+      if (pref === "30-60") return Math.abs(a.avgGap - 45) - Math.abs(b.avgGap - 45) || a.score - b.score;
+      if (pref === "60+") return b.avgGap - a.avgGap || a.score - b.score;
+      return a.gaps - b.gaps || a.score - b.score;
+    },
+    early: (a, b) => a.lastEnd - b.lastEnd || a.score - b.score,
+    rating: (a, b) => b.rating - a.rating || a.score - b.score
+  };
   const crOf = (code) => { const o = ctx.offered()[code]; return (o?.crGuess && ctx.curUi.infoOf(code)?.cr) || o?.cr || 3; };
   const plannerNote = () => Object.keys(ctx.offered()).length && !S().demo ? "" : S().demo ? `<div class="alert purple" style="margin-bottom:12px"><span class="a-ic">${icon("info")}</span><div><b>Demo course list</b><p>Sync the portal's Offered Courses page to plan with real sections and seats.</p></div></div>`
     : `<div class="card">${ctx.empty("icon:calcheck", "Loading offered courses…", "Getting the newest course list with every section, faculty, time and room.", `<button class="btn primary" id="pl-reload-data">${icon("sync")} Try again</button>`)}</div>`;
@@ -203,6 +245,8 @@ export function install(ctx) {
     const tOK = (s) => pTime === "any" || (pTime === "morning" ? ctx.toMin(s.start) < 720 : pTime === "afternoon" ? ctx.toMin(s.start) >= 720 && ctx.toMin(s.start) < 1020 : ctx.toMin(s.start) >= 1020);
     const dOK = (s) => pDay === "all" || ctx.dayIdx(s.days).includes(Number(pDay));
     const deptMatch = (c) => pDept === "all" || (c.match(/^[A-Z]+/)?.[0] === pDept);
+    const allFaculty = [...new Set(Object.values(O).flatMap((c) => c.sections.map((s) => s.faculty)).filter(Boolean))].sort((a, b) => (ctx.facName(a) || a).localeCompare(ctx.facName(b) || b));
+    const facMatch = (c) => pFac === "all" || O[c].sections.some((s) => s.faculty === pFac);
     // Student courses done or currently doing (excluding dropped courses)
     // Each course under both its codes (ENG101 / ENG7101), so a pass under either one counts.
     const both = (l) => l.flatMap((c) => [c, altCode(c)]);
@@ -217,7 +261,7 @@ export function install(ctx) {
     const showOK = (c) => show === "all" || (show === "ewu" ? cu.suggested.has(c) : show === "done" ? passed.has(c) : show === "doing" ? doing.has(c) : !passed.has(c) && !doing.has(c) && (mine.size ? mine.has(c) : known.has(c.match(/^[A-Z]+/)?.[0])));
     const allDepts = ["all", ...new Set(Object.keys(O).map((c) => c.match(/^[A-Z]+/)?.[0]).filter(Boolean))].sort();
 
-    const codes = Object.keys(O).filter((c) => deptMatch(c) && showOK(c) && (!q || c.includes(q.replace(/\s/g, "")) || (O[c].title || "").toUpperCase().includes(q) || O[c].sections.some((s) => (ctx.facName(s.faculty) || "").toUpperCase().includes(q))) && O[c].sections.some((s) => tOK(s) && dOK(s)))
+    const codes = Object.keys(O).filter((c) => deptMatch(c) && facMatch(c) && showOK(c) && (!q || c.includes(q.replace(/\s/g, "")) || (O[c].title || "").toUpperCase().includes(q) || O[c].sections.some((s) => (ctx.facName(s.faculty) || "").toUpperCase().includes(q))) && O[c].sections.some((s) => tOK(s) && dOK(s)))
       .sort((a, b) => (cu.suggested.has(b) - cu.suggested.has(a)) || (rec.has(b) - rec.has(a)) || a.localeCompare(b));
     const totalCr = P.courses.reduce((a, c) => a + crOf(c), 0);
     const { combos } = P.courses.length ? generateCombos() : { combos: [] };
@@ -228,10 +272,15 @@ export function install(ctx) {
       const ewu = ei ? `<div class="pl-ewu">${cu.suggested.has(code) && !isDone && !isDoing ? `<span class="pill green">${icon("sparkle", "sm")} Suggested for ${esc(String(P.sem || "").replace("-", " "))}</span>` : ""}
           <span class="xs">${icon("school", "sm")} EWU semester ${ei.n}${ei.status === "retake" ? " · retake" : ei.status === "behind" ? " · catch up" : ""}</span>
           ${pre.length ? `<span class="xs">Needs ${pre.map((p) => { const ok = passed.has(p) || doing.has(p); return `<b class="${ok ? "ok" : "no"}">${ok ? icon("check", "sm") : ""}${esc(p)}</b>`; }).join(" ")}</span>` : ""}</div>` : "";
+      const courseFacs = [...new Set(c.sections.map((x) => x.faculty).filter(Boolean))];
+      const facChips = courseFacs.length > 1 ? `<div class="row nowrap mt-xs" style="gap:4px;overflow-x:auto;padding-bottom:2px"><span class="xs muted" style="align-self:center">Faculty:</span>${courseFacs.map((fc) => {
+        const active = P.facPref?.[code] === fc;
+        return `<button class="chip xs ${active ? "primary" : ""}" data-course-fac="${esc(code)}|${esc(fc)}" title="Filter by ${esc(ctx.facName(fc))}">${esc(fc)}${active ? " ✓" : ""}</button>`;
+      }).join("")}</div>` : "";
       return `<article class="pcard" style="--cc:${ctx.colorFor(code)}"><div class="row nowrap top" style="gap:12px">
         <span class="fac" style="background:${ctx.colorFor(s.faculty || code)}" aria-hidden="true">${esc((s.faculty || code).slice(0, 3))}</span>
         <div class="grow min0"><div class="row between nowrap"><h3>${esc(code)}</h3><div class="row nowrap" style="gap:6px">${isDone ? '<span class="pill green">Completed</span>' : isDoing ? '<span class="pill purple">In Progress</span>' : rec.has(code) ? '<span class="pill green">Recommended</span>' : filled >= 0.8 ? `<span class="pill red">${icon("flame")} Popular</span>` : ""}<button class="bm" data-save="${esc(code)}" aria-pressed="${saved}" aria-label="${saved ? "Remove bookmark" : "Bookmark"} ${esc(code)}">${icon("bookmark")}</button></div></div>
-          <div class="t">${c.title && c.title !== code ? esc(c.title) : ei?.title && ei.title !== code ? `${esc(ei.title)} · ${ei.cr} credits` : `${c.cr} credits${c.crGuess ? " (estimated)" : ""}`}</div>${f?.rating ? `<div class="small" style="margin-top:2px"><span style="color:var(--yellow)">★</span> ${f.rating.toFixed(1)} <span class="muted">(${f.reviews || 0})</span></div>` : f?.name ? `<div class="xs">${esc(f.name)}</div>` : ""}${ewu}</div></div>
+          <div class="t">${c.title && c.title !== code ? esc(c.title) : ei?.title && ei.title !== code ? `${esc(ei.title)} · ${ei.cr} credits` : `${c.cr} credits${c.crGuess ? " (estimated)" : ""}`}</div>${facChips}${f?.rating ? `<div class="small" style="margin-top:2px"><span style="color:var(--yellow)">★</span> ${f.rating.toFixed(1)} <span class="muted">(${f.reviews || 0})</span></div>` : f?.name ? `<div class="xs">${esc(f.name)}</div>` : ""}${ewu}</div></div>
         <div class="meta"><span>${icon("calendar")} ${esc(ctx.dayIdx(s.days).map((d) => DS[d]).join(", "))} ${ctx.fmt12(s.start)} – ${ctx.fmt12(s.end)}</span><span>${icon("room")} ${esc(s.room || "TBA")}</span>${c.sections.length > 1 ? `<button class="btn sm ghost" data-secs="${esc(code)}" style="padding:0 6px">${c.sections.length} sections ${icon("chevD", "sm")}</button>` : ""}</div>
         <div class="seats">${s.capacity ? `${ctx.bar(100 * filled, filled >= 0.9 ? "red" : "green")}<span><b>${s.capacity - (s.seats ?? 0)}</b> / ${s.capacity} seats</span>` : `<span class="xs grow">${crOf(code)} credits</span>`}
           <button class="btn sm ${added ? "outline" : "primary"}" data-course="${esc(code)}" aria-pressed="${added}">${icon(added ? "check" : "plus")} ${added ? "Added" : "Add"}</button></div>
@@ -245,6 +294,7 @@ export function install(ctx) {
         <select class="select sm grow" id="p-sem" aria-label="Semester">${(sems.length ? sems : [{ sem: P.sem || P.offeredSem || "" }]).filter((x) => x.sem).map((x) => `<option value="${esc(x.sem)}" ${x.sem === P.sem ? "selected" : ""}>${esc(x.sem.replace("-", " "))}${x.sem === ctx.nextSemesterGuess() ? " (next)" : ""}</option>`).join("")}</select>
         <select class="select sm grow" id="p-show" aria-label="Show">${[["all", "All courses"], ...(cu.ok ? [["ewu", "EWU suggests"]] : []), ["next", "Next for me"], ["done", "Done"], ["doing", "Doing now"]].map(([v, l]) => `<option value="${v}" ${pShow === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select class="select sm grow" id="p-dept" aria-label="Department"><option value="all">All Departments</option>${myDept ? `<option value="${myDept}" ${pDept === myDept ? "selected" : ""}>My Dept (${myDept})</option>` : ""}${allDepts.filter((d) => d !== "all" && d !== myDept).map((d) => `<option value="${d}" ${pDept === d ? "selected" : ""}>${d}</option>`).join("")}</select>
+        <select class="select sm grow" id="p-fac" aria-label="Faculty"><option value="all">All Faculty (${allFaculty.length})</option>${allFaculty.map((f) => `<option value="${esc(f)}" ${pFac === f ? "selected" : ""}>${esc(f)} · ${esc(ctx.facName(f))}</option>`).join("")}</select>
       </div>
       <div class="row nowrap" style="gap:8px"><div class="seg grow">${[["all", "All"], ...[0, 1, 2, 3, 4, 6].map((d) => [String(d), DS[d]])].map(([v, l]) => `<button data-pday="${v}" aria-selected="${pDay === v}">${l}</button>`).join("")}</div>
         <select class="select sm" id="p-time" aria-label="Time of day">${[["any", "Time"], ["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]].map(([v, l]) => `<option value="${v}" ${pTime === v ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -276,14 +326,23 @@ export function install(ctx) {
     $$("[data-secs]", el).forEach((b) => b.addEventListener("click", () => { const box = $(`[data-secs-of="${CSS.escape(b.dataset.secs)}"]`, el); box.hidden = !box.hidden; }));
     $$("[data-pin]", el).forEach((b) => b.addEventListener("click", () => { const [c, s] = b.dataset.pin.split("|"); if (P.pins[c] === s) delete P.pins[c]; else { P.pins[c] = s; if (!P.courses.includes(c)) P.courses.push(c); } upd(); }));
     $$("[data-pday]", el).forEach((b) => b.addEventListener("click", () => { pDay = b.dataset.pday; ctx.rerender(); }));
-    $("#p-sem", el)?.addEventListener("change", (e) => { if (P.sem !== e.target.value) { P.sem = e.target.value; P.courses = []; P.pins = {}; } ctx.save(); ctx.loadOffered(P.sem); ctx.rerender(); });
+    $("#p-sem", el)?.addEventListener("change", (e) => { if (P.sem !== e.target.value) { P.sem = e.target.value; P.courses = []; P.pins = {}; delete P.facPref; } ctx.save(); ctx.loadOffered(P.sem); ctx.rerender(); });
     $("#p-show", el)?.addEventListener("change", (e) => { pShow = e.target.value; ctx.rerender(); });
     $("#p-dept", el)?.addEventListener("change", (e) => { pDept = e.target.value; ctx.rerender(); });
+    $("#p-fac", el)?.addEventListener("change", (e) => { pFac = e.target.value; ctx.rerender(); });
+    $$("[data-course-fac]", el).forEach((b) => b.addEventListener("click", () => {
+      const [c, f] = b.dataset.courseFac.split("|");
+      P.facPref = P.facPref || {};
+      if (P.facPref[c] === f) delete P.facPref[c];
+      else P.facPref[c] = f;
+      delete P.pins[c];
+      upd();
+    }));
     $("#pl-reload-data", el)?.addEventListener("click", () => { ctx.plannerSem().then((sem) => ctx.loadOffered(sem)); });
     const t = $("#p-time", el); t && t.addEventListener("change", () => { pTime = t.value; ctx.rerender(); });
     const q = $("#p-q", el); let tm;
     q && q.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(() => { pQ = q.value; ctx.rerender(); const n = $("#p-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 220); });
-    const cl = $("#p-clear", el); cl && cl.addEventListener("click", () => { pQ = ""; pDay = "all"; pTime = "any"; pDept = "all"; pShow = "all"; ctx.rerender(); });
+    const cl = $("#p-clear", el); cl && cl.addEventListener("click", () => { pQ = ""; pDay = "all"; pTime = "any"; pDept = "all"; pShow = "all"; pFac = "all"; ctx.rerender(); });
     const f = $("#p-filter", el); f && f.addEventListener("click", filterSheet);
     $("#pl-from-plan", el)?.addEventListener("click", () => {
       // Add the plan's offered courses up to the credit limit, then show every clash-free routine.
@@ -299,11 +358,28 @@ export function install(ctx) {
     openModal(modalHead("Filter Courses") + `<div class="stack">
       <label class="row small"><input type="checkbox" class="check" id="f-full" ${F.hideFull ? "checked" : ""}> Hide full sections</label>
       <label class="row small"><input type="checkbox" class="check" id="f-early" ${F.noEarly ? "checked" : ""}> No classes before 10:00 AM</label>
+      <label class="field mt-s"><b class="small">Gap between classes</b>
+        <select class="select sm block" id="f-gap">
+          <option value="any" ${F.gapPref === "any" || !F.gapPref ? "selected" : ""}>Any gap (flexible)</option>
+          <option value="back-to-back" ${F.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (no gaps, 0–15m)</option>
+          <option value="15-30" ${F.gapPref === "15-30" ? "selected" : ""}>Short break (15–30 min)</option>
+          <option value="30-60" ${F.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60 min)</option>
+          <option value="60+" ${F.gapPref === "60+" ? "selected" : ""}>Long break (60+ min)</option>
+        </select>
+      </label>
       <div><b class="small">Days off</b><div class="row mt-s">${[6, 0, 1, 2, 3, 4].map((d) => `<button class="chip" data-off="${d}" aria-pressed="${F.daysOff.includes(d)}">${DS[d]}</button>`).join("")}</div></div>
       <p class="xs">Filters apply to sections you haven't pinned. Your advising rules (max courses per day) are always applied.</p>
       <button class="btn primary block" id="f-apply">Apply Filters</button></div>`, (m) => {
       $$("[data-off]", m).forEach((b) => b.addEventListener("click", () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true")));
-      $("#f-apply", m).addEventListener("click", () => { F.hideFull = $("#f-full", m).checked; F.noEarly = $("#f-early", m).checked; F.daysOff = $$('[data-off][aria-pressed="true"]', m).map((b) => Number(b.dataset.off)); ctx.save(); closeModal(); ctx.rerender(); });
+      $("#f-apply", m).addEventListener("click", () => {
+        F.hideFull = $("#f-full", m).checked;
+        F.noEarly = $("#f-early", m).checked;
+        F.gapPref = $("#f-gap", m).value;
+        F.daysOff = $$('[data-off][aria-pressed="true"]', m).map((b) => Number(b.dataset.off));
+        ctx.save();
+        closeModal();
+        ctx.rerender();
+      });
     });
   }
   function miniCal(blocks) {
@@ -324,7 +400,20 @@ export function install(ctx) {
       <div style="max-width:860px;margin:0 auto">
       ${P.courses.length ? P.courses.map((c) => { const s = O[c]?.sections.find((x) => x.sec === P.pins[c]); return `<div class="selrow" style="--cc:${ctx.colorFor(c)}"><span class="grip">${icon("grip", "sm")}</span><span class="bar5"></span><div class="min0 row nowrap" style="gap:14px"><b style="min-width:76px">${esc(c)}</b><div class="min0"><b style="font-weight:500;display:block" class="ellipsis">${esc(O[c]?.title || "")}</b><span class="xs">${s ? `Sec ${esc(s.sec)} · ${esc(ctx.dayIdx(s.days).map((d) => DS[d]).join(", "))} ${ctx.fmt12(s.start)} – ${ctx.fmt12(s.end)} · ${esc(s.room || "")}` : `Any of ${O[c]?.sections.length || 0} sections · ${crOf(c)} credits`}</span></div></div><button class="btn sm icon-only ghost" data-rm="${esc(c)}" aria-label="Remove ${esc(c)}">${icon("trash")}</button></div>`; }).join("")
         : `<div class="card">${ctx.empty("icon:calcheck", "No courses selected", "Go back and add the courses you want next semester.", `<a class="btn primary" href="#/planner">Browse courses</a>`)}</div>`}
-      ${P.courses.length ? `<button class="btn primary lg block mt" id="pl-find" ${combos.length ? "" : "disabled"}>${icon("sparkle")} Find Best Combination</button>
+      ${P.courses.length ? `
+      <div class="card mt-s" style="padding:10px 14px">
+        <div class="row between nowrap" style="gap:10px;align-items:center">
+          <label for="pl-gap" class="small bold" style="white-space:nowrap">Gap between classes:</label>
+          <select class="select sm grow" id="pl-gap" aria-label="Preferred gap between classes">
+            <option value="any" ${P.filters.gapPref === "any" || !P.filters.gapPref ? "selected" : ""}>Any gap (flexible)</option>
+            <option value="back-to-back" ${P.filters.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (no gaps, 0–15m)</option>
+            <option value="15-30" ${P.filters.gapPref === "15-30" ? "selected" : ""}>Short break (15–30m)</option>
+            <option value="30-60" ${P.filters.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60m)</option>
+            <option value="60+" ${P.filters.gapPref === "60+" ? "selected" : ""}>Long break (60m+)</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn primary lg block mt" id="pl-find" ${combos.length ? "" : "disabled"}>${icon("sparkle")} Find Best Combination</button>
       <div class="card mt"><div class="card-h"><h2>Schedule Preview</h2><span class="pill">${best ? "Best option" : "Pinned sections"}</span></div>${miniCal(best ? best.bl : pinnedBlocks)}</div>
       ${combos.length ? `<div class="alert green mt"><span class="a-ic">${icon("check")}</span><div><b>No class clashes found!</b><p>${P.courses.length} courses · ${totalCr} credits · ${combos.length >= 3000 ? "3000+" : combos.length} possible routines</p></div></div>`
         : `<div class="alert red mt"><span class="a-ic">${icon("x")}</span><div><b>${blocked.length ? `No section of ${blocked.map(esc).join(", ")} fits` : "Every combination clashes"}</b><p>${blocked.length ? "Relax a filter or unpin a section." : `Remove a course or a pin${S().rules.maxPerDay ? `, or check the ${S().rules.maxPerDay}-courses-per-day rule` : ""}.`}</p></div></div>`}
@@ -333,6 +422,7 @@ export function install(ctx) {
   pages.plan.mount = (el) => {
     const P = S().planner;
     $$("[data-rm]", el).forEach((b) => b.addEventListener("click", () => { P.courses = P.courses.filter((c) => c !== b.dataset.rm); delete P.pins[b.dataset.rm]; ctx.save(); ctx.rerender(); }));
+    $("#pl-gap", el)?.addEventListener("change", (e) => { P.filters.gapPref = e.target.value; ctx.save(); ctx.rerender(); });
     const on = (s, fn) => { const b = $(s, el); b && b.addEventListener("click", fn); };
     on("#pl-clear", () => confirmModal("Clear all courses?", "Your selected courses and pinned sections will be removed.", "Clear All", () => { P.courses = []; P.pins = {}; ctx.save(); ctx.rerender(); }, true));
     on("#pl-find", () => ctx.go("#/combos"));
@@ -341,9 +431,15 @@ export function install(ctx) {
   const TAGS = { best: ["Most Balanced", "purple"], gaps: ["Fewer Gaps", "green"], early: ["Earlier Finish", "blue"], rating: ["Highest Rated", "red"] };
   let pickIdx = 0;
   function reasons(x, all) {
+    const P = S().planner;
+    const pref = P?.filters?.gapPref || "any";
     const out = [];
     if (x.rating >= 4) out.push("Good faculty ratings");
-    if (x.gaps <= 90) out.push(x.gaps <= 20 ? "Back to back classes" : "Reasonable gaps");
+    if (pref === "back-to-back" && x.avgGap <= 15) out.push("Back-to-back classes (no wait)");
+    else if (pref === "15-30" && x.avgGap >= 12 && x.avgGap <= 35) out.push("Target 15–30m break between classes");
+    else if (pref === "30-60" && x.avgGap >= 30 && x.avgGap <= 65) out.push("Target 30–60m break between classes");
+    else if (pref === "60+" && x.avgGap >= 60) out.push("Target 60m+ break between classes");
+    else if (x.gaps <= 90) out.push(x.gaps <= 20 ? "Back to back classes" : "Reasonable gaps");
     if (x.lastEnd <= 15 * 60) out.push("Earlier finish time");
     if (x.days <= Math.min(...all.map((y) => y.days))) out.push(`Only ${x.days} days on campus`);
     if (x.seats !== 99 && x.seats >= 10) out.push("More seats available");
@@ -358,9 +454,19 @@ export function install(ctx) {
     const totalCr = P.courses.reduce((a, c) => a + crOf(c), 0);
     pickIdx = Math.min(pickIdx, list.length - 1);
     return `${ctx.subHead("Best Combinations", `${esc(P.sem || P.offeredSem || "Next semester")} · Based on your preferences`, "#/plan")}
-      <div style="max-width:860px;margin:0 auto">${ctx.seg([["best", "Recommended"], ["gaps", "Less Gaps"], ["early", "Early Finish"], ["rating", "Faculty Rating"]], pSort, "data-sort")}
+      <div style="max-width:860px;margin:0 auto">
+        <div class="row between nowrap" style="gap:8px;margin-bottom:10px">
+          ${ctx.seg([["best", "Recommended"], ["gaps", "Less Gaps"], ["early", "Early Finish"], ["rating", "Faculty Rating"]], pSort, "data-sort")}
+          <select class="select sm" id="cb-gap" aria-label="Class Gap Preference" style="max-width:180px">
+            <option value="any" ${P.filters.gapPref === "any" || !P.filters.gapPref ? "selected" : ""}>Gap: Any</option>
+            <option value="back-to-back" ${P.filters.gapPref === "back-to-back" ? "selected" : ""}>Gap: 0–15m</option>
+            <option value="15-30" ${P.filters.gapPref === "15-30" ? "selected" : ""}>Gap: 15–30m</option>
+            <option value="30-60" ${P.filters.gapPref === "30-60" ? "selected" : ""}>Gap: 30–60m</option>
+            <option value="60+" ${P.filters.gapPref === "60+" ? "selected" : ""}>Gap: 60m+</option>
+          </select>
+        </div>
       <div class="stack mt">${list.map((x, i) => `<article class="combo ${i === pickIdx ? "best" : ""}" data-pick="${i}" tabindex="0" role="radio" aria-checked="${i === pickIdx}" aria-label="Option ${i + 1}">
-        <div class="row between"><div class="row"><span class="opt">Option ${i + 1}</span>${i === 0 ? `<span class="pill ${TAGS[pSort][1]}">${TAGS[pSort][0]}</span>` : ""}</div>${x.rating ? `<b style="font-size:18px">${x.rating.toFixed(1)} <span style="color:var(--success)">★</span></b>` : `<span class="pill">${x.days} days</span>`}</div>
+        <div class="row between"><div class="row"><span class="opt">Option ${i + 1}</span>${i === 0 ? `<span class="pill ${TAGS[pSort][1]}">${TAGS[pSort][0]}</span>` : ""}<span class="pill ${x.gapCount ? "blue" : "green"}">${x.gapCount ? `${x.avgGap}m avg gap` : "Back-to-back"}</span></div>${x.rating ? `<b style="font-size:18px">${x.rating.toFixed(1)} <span style="color:var(--success)">★</span></b>` : `<span class="pill">${x.days} days</span>`}</div>
         <p class="small muted">${P.courses.length} Courses · ${totalCr} Credits</p><p class="xs" style="color:var(--success-t);display:flex;gap:4px;align-items:center">${icon("checkc", "sm")} No class clashes</p>
         <div class="miniweek">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<span>${DS[d]}</span>`).join("")}${[0, 1, 2, 3, 4, 5, 6].map((d) => `<div class="mwc">${x.bl.filter((b) => b.day === d).map((b) => `<i style="top:${Math.max(2, Math.min(44, ((b.s - 480) / 660) * 50))}px;--cc:${ctx.colorFor(b.code)}" title="${esc(b.code)} ${ctx.fmt12(b.s)}"></i>`).join("")}</div>`).join("")}</div>
         <div class="row between top"><div class="checks">${reasons(x, list).map((r) => `<div><span class="ok">${icon("check")}</span>${r}</div>`).join("")}</div><button class="btn ${i === pickIdx ? "primary" : "outline"} sm" data-view="${i}">View Details ${icon("arrow")}</button></div></article>`).join("")}</div>
@@ -368,7 +474,9 @@ export function install(ctx) {
   };
   pages.combos.mount = (el) => {
     const list = () => generateCombos().combos.sort(SORTS[pSort]).slice(0, 8);
+    const P = S().planner;
     $$("[data-sort]", el).forEach((b) => b.addEventListener("click", () => { pSort = b.dataset.sort; pickIdx = 0; ctx.rerender(); }));
+    $("#cb-gap", el)?.addEventListener("change", (e) => { P.filters.gapPref = e.target.value; pickIdx = 0; ctx.save(); ctx.rerender(); });
     $$("[data-pick]", el).forEach((a) => { const pick = () => { pickIdx = Number(a.dataset.pick); ctx.rerender(); }; a.addEventListener("click", (e) => { if (!e.target.closest("[data-view]")) pick(); }); a.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }); });
     $$("[data-view]", el).forEach((b) => b.addEventListener("click", () => {
       const x = list()[Number(b.dataset.view)];
@@ -380,7 +488,7 @@ export function install(ctx) {
     on("#cb-compare", () => {
       const L = list().slice(0, 3);
       openModal(modalHead("Compare options") + `<div class="table-wrap"><table class="mtable"><tr><td></td>${L.map((_, i) => `<td><b>Option ${i + 1}</b></td>`).join("")}</tr>
-        ${[["Days on campus", (x) => x.days], ["Waiting between classes", (x) => `${Math.round(x.gaps)} min`], ["Latest finish", (x) => ctx.fmt12(x.lastEnd)], ["Early classes", (x) => x.early], ["Faculty rating", (x) => (x.rating ? x.rating.toFixed(1) + " ★" : "—")], ["Fewest seats left", (x) => (x.seats === 99 ? "—" : x.seats)]]
+        ${[["Days on campus", (x) => x.days], ["Class break", (x) => (x.gapCount ? `${x.avgGap} min avg` : "Back to back")], ["Waiting between classes", (x) => `${Math.round(x.gaps)} min`], ["Latest finish", (x) => ctx.fmt12(x.lastEnd)], ["Early classes", (x) => x.early], ["Faculty rating", (x) => (x.rating ? x.rating.toFixed(1) + " ★" : "—")], ["Fewest seats left", (x) => (x.seats === 99 ? "—" : x.seats)]]
           .map(([l, f]) => `<tr><td class="small muted">${l}</td>${L.map((x) => `<td class="num">${f(x)}</td>`).join("")}</tr>`).join("")}</table></div>`);
     });
   };
