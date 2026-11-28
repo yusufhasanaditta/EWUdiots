@@ -84,7 +84,7 @@ const blank = () => ({
   planner: { courses: [], pins: {}, offered: null, offeredSem: "", filters: { noEarly: false, hideFull: true, daysOff: [], gapPref: "any", fac: "all" }, saved: [], facPref: {} },
   localReviews: {}, theme: "auto", cover: {}, settings: { remindMin: 10, notify: false, alarms: { on: true, offsets: [10], perCourse: {}, ring: true } }, demo: false, lastSync: null, updatedAt: 0,
   role: "student", onboarded: false, bookmarks: { rooms: [], files: [] }, paid: {}, plans: { whatif: [], marks: {} }, log: [], read: {},
-  campus: { rooms: [], from: "E1" }, idcard: null,
+  campus: { rooms: [], from: "E1" }, idcard: null, seatRadar: [], exchangeListings: [],
   study: studyDefaults()
 });
 /* Degree Review rows from any source (portal sign-in, screenshot, older saves): always a name and numbers. */
@@ -474,7 +474,7 @@ function inbox() {
 }
 
 /* ───────────── Command palette (Ctrl+K / search) ───────────── */
-const PAGES_SEARCH = [["security", "Security: password, two-step verification, devices", "shield"], ["ask", "Ask EWUdiots (assistant)", "sparkle"], ["blog", "Blog: tips and stories", "notes"], ["write", "Write a blog post", "edit"], ["calendar", "Academic calendar: holidays, payment deadlines, final exams", "calcheck"], ["insights", "Analytics: CGPA trend, credits, grades, study time", "chart"], ["scholarship", "Scholarships: how to get one, what CGPA you need", "trophy"], ["classroom", "Google Classroom: import materials and assignments", "school"], ["events", "Campus events: workshops, concerts, club recruitment", "calendar"], ["jobs", "Jobs & internships", "briefcase"], ["mentors", "Alumni mentors", "heart"], ["office", "Teachers' office hours & consultations", "clock"], ["teach", "Teaching hub (teachers)", "briefcase"], ["alumhub", "Alumni hub", "cap"], ["home", "Home", "home"], ["routine", "My routine", "calendar"], ["alarms", "Class alarms (remind me before class)", "bell"], ["planner", "Advising planner", "calcheck"], ["courses", "My courses", "book"], ["grades", "CGPA", "bars"], ["degree", "Degree progress", "cap"],
+const PAGES_SEARCH = [["security", "Security: password, two-step verification, devices", "shield"], ["ask", "Ask EWUdiots (assistant)", "sparkle"], ["blog", "Blog: tips and stories", "notes"], ["write", "Write a blog post", "edit"], ["calendar", "Academic calendar: holidays, payment deadlines, final exams", "calcheck"], ["insights", "Analytics: CGPA trend, credits, grades, study time", "chart"], ["scholarship", "Scholarships: how to get one, what CGPA you need", "trophy"], ["classroom", "Google Classroom: import materials and assignments", "school"], ["events", "Campus events: workshops, concerts, club recruitment", "calendar"], ["jobs", "Jobs & internships", "briefcase"], ["mentors", "Alumni mentors", "heart"], ["office", "Teachers' office hours & consultations", "clock"], ["teach", "Teaching hub (teachers)", "briefcase"], ["alumhub", "Alumni hub", "cap"], ["home", "Home", "home"], ["routine", "My routine", "calendar"], ["alarms", "Class alarms (remind me before class)", "bell"], ["planner", "Advising planner", "calcheck"], ["courses", "My courses", "book"], ["coursegroups", "Course groups & enrolled classmates", "community"], ["seatradar", "Live seat vacancy radar", "radar"], ["targeter", "Reverse CGPA & scholarship waiver targeter", "trophy"], ["exchange", "Book & lab gear exchange marketplace", "store"], ["grades", "CGPA", "bars"], ["degree", "Degree progress", "cap"],
 ["whatif", "What-if calculator", "calc"], ["marks", "Marks & attendance estimator", "percent"], ["tasks", "Deadlines", "clipboard"], ["exams", "Exam planner", "exam"], ["fees", "Fees & payments", "wallet"], ["vault", "Study vault", "vault"],
 ["rooms", "Free rooms", "door"], ["map", "Campus map & directions", "map"], ["notices", "EWU notice board", "megaphone"], ["news", "Campus news", "globe"], ["alumni", "Alumni: where are they now", "community"], ["idcard", "My ID card", "user"], ["faculty", "Faculty & reviews", "users"], ["focus", "Focus timer", "focus"], ["cards", "Flashcards", "cards"], ["me", "Achievements", "award"], ["cover", "Cover page", "file"],
 ["sync", "Sync portal", "sync"], ["notifications", "Notifications", "bell"], ["profile", "Profile & settings", "settings"]];
@@ -860,6 +860,41 @@ async function restoreOrBackup(user) {
   rerender();
 }
 
+async function checkSeatRadar() {
+  if (!S.seatRadar || !S.seatRadar.length) return;
+  const sem = S.planner?.sem || S.planner?.offeredSem || (await plannerSem().catch(() => ""));
+  if (!sem) return;
+  await loadOffered(sem).catch(() => {});
+  const O = offered();
+  if (!O || !Object.keys(O).length) return;
+
+  let triggered = false;
+  for (const item of S.seatRadar) {
+    const course = O[item.code];
+    if (!course) continue;
+    const sec = (course.sections || []).find((s) => String(s.sec).trim() === String(item.sec).trim());
+    if (!sec) continue;
+    const currentSeats = Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0));
+    if (item.notify !== false && (item.lastSeats || 0) < (item.targetSeats || 1) && currentSeats >= (item.targetSeats || 1)) {
+      triggered = true;
+      const title = `🚨 Seat Alert: ${item.code} Sec ${item.sec}!`;
+      const body = `${currentSeats} seat${currentSeats > 1 ? "s" : ""} opened up (${currentSeats}/${sec.capacity}). Tap to register on portal!`;
+      toast(title, "success", body);
+      logEvent("Seat Radar", "seat_opened", "green", title, body, "#/seatradar");
+      if ("Notification" in window && Notification.permission === "granted") {
+        try { new Notification(title, { body, icon: "/icons/icon-192.png", tag: `seat-${item.code}-${item.sec}` }); } catch { /* ignore */ }
+      }
+      native.notifyNow?.(title, body, "#/seatradar");
+    }
+    item.lastSeats = currentSeats;
+    item.capacity = sec.capacity || item.capacity || 35;
+    item.faculty = sec.faculty || item.faculty || "";
+    item.room = sec.room || item.room || "";
+    item.lastChecked = Date.now();
+  }
+  if (triggered || currentRoute === "seatradar") rerender();
+}
+
 /* ───────────── Boot ───────────── */
 const ctx = {
   get S() { return S; }, resetState, pages, save, rerender, route: () => currentRoute, go, qparam, toast, openModal, closeModal, modalHead, confirmModal, modalOpen, busy,
@@ -867,7 +902,7 @@ const ctx = {
   // Feature-tile icon: an animated Kubai icon when there is one for this name, else the Phosphor icon.
   tileIcon: (ic, tone) => { const k = kubaiPlaceholder(ic, tone); return `<span class="itile ${tone}${k ? " ki" : ""}">${k || icon(ic)}</span>`; }, get attendance() { return attendanceUi; }, get charts() { return charts; }, get materials() { return materials; }, get sync() { return sync; }, content, FEATURES, countUp, get idcard() { return idcard; }, APP_VERSION, SITE, pushNow, pullNow, logEvent, PAGE_FEATURE, alarmsFor, upcomingAlarms, PAGES_SEARCH, ringAlarm, fmtBefore, scheduleReminders,
   afterSignIn: () => signInDone, LETTER, toMin, fmt12, fmtShort, dayIdx, expand, overlaps, toneFor, colorFor, HEX, TONES, gradePoint, cgpaOf, fmtMoney, fmtCountdown, daysUntil, fmtDate, firstName, initials, myAvatar, greeting,
-  nextClass, nextPayment, markAttendance, facultyIndex, facBy, facName, offered, sectionRows, sectionBlocks, activeRoutine, droppedCodes, roomData, freeRoomsAt, baseRoom, enableNotifications, taskLine, duePill, TASK_IC, inbox, loadDemo, onSignedIn,
+  nextClass, nextPayment, markAttendance, facultyIndex, facBy, facName, offered, sectionRows, sectionBlocks, activeRoutine, droppedCodes, roomData, freeRoomsAt, baseRoom, enableNotifications, taskLine, duePill, TASK_IC, inbox, loadDemo, onSignedIn, checkSeatRadar,
   isDark, applyTheme, palette, roleLabel, navFor, nextSemesterGuess, DAY_NAMES, WEEK, SLOTS, GRADES, NON_GPA, DEMO, cleanDegree, parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey
 };
 materials = installMaterials(ctx);
@@ -1023,8 +1058,8 @@ if (cloud.enabled) {
 setInterval(() => { if (currentRoute === "home" && !modalOpen() && document.visibilityState === "visible") rerender(); }, 60000);
 // Pick up pages the extension sends while the app is open (every 2 min, and whenever the app comes back to the front).
 setInterval(() => { if (document.visibilityState === "visible" && !modalOpen()) sync.checkInbox(); }, 120000);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { sync.checkInbox(); pullNow(); } else if (C.user && S.updatedAt > (S.syncedAt || 0)) pushNow(); });
-setInterval(() => { if (document.visibilityState === "visible") pullNow(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { sync.checkInbox(); pullNow(); checkSeatRadar().catch(() => {}); } else if (C.user && S.updatedAt > (S.syncedAt || 0)) pushNow(); });
+setInterval(() => { if (document.visibilityState === "visible") { pullNow(); checkSeatRadar().catch(() => {}); } }, 60000);
 // Phone app going to the background (or being closed): send unsaved edits right away.
 native.onPause(() => { save({ silent: true }); if (C.user && S.updatedAt > (S.syncedAt || 0)) pushNow(); });
 addEventListener("online", () => pullNow());

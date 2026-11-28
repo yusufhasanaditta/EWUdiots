@@ -673,11 +673,16 @@ export function install(ctx) {
     else if (chTab === "notes") body = `<section class="card stack"><div class="card-h" style="margin:0"><h2>${icon("edit")} Notes</h2><span class="xs" id="ch-saved">Saved on this device</span></div>
       <textarea class="input" id="ch-notes" rows="14" placeholder="Class notes, formulas, what the faculty said will be on the exam…" aria-label="Notes for ${esc(code)}">${esc(st().notes[code] || "")}</textarea></section>`;
     else if (chTab === "group") body = ctx.C.user
-      ? `<section class="card"><div class="card-h"><h2>${icon("community")} Class group</h2><span class="xs" id="cg-count">Loading…</span></div>
-          <p class="xs muted">Everyone in ${esc(code)}${c.sec ? ` Section ${esc(c.sec)}` : ""} this semester. You're added when you sync the portal, and removed if you drop the course.</p>
-          <div class="msg-replies mt" id="cg-list"><div class="skel" style="height:80px"></div></div>
+      ? `<section class="card"><div class="card-h"><h2>${icon("community")} Class group &amp; Classmates</h2><span class="xs" id="cg-count">Loading…</span></div>
+          <p class="xs muted">Everyone taking ${esc(code)}${c.sec ? ` Section ${esc(c.sec)}` : ""} this semester. You're added on portal sync, and removed if you drop the course.</p>
+          <div id="cg-roster-box" class="mt-s"></div>
+          <div class="card-h mt-l" style="margin-bottom:8px"><h3>${icon("chat")} Class Discussion</h3></div>
+          <div class="msg-replies mt-s" id="cg-list"><div class="skel" style="height:80px"></div></div>
           <form id="cg-form" class="mt"><label class="sr-only" for="cg-text">Message your class</label><textarea class="input" id="cg-text" rows="2" maxlength="4000" placeholder="Message your classmates…" required></textarea>
-          <button class="btn primary block mt" type="submit">${icon("send")} Send</button></form></section>`
+          <div class="row between mt-s">
+            <button class="btn sm ghost" type="button" id="cg-invite">${icon("share")} Invite Classmates</button>
+            <button class="btn primary" type="submit">${icon("send")} Send Message</button>
+          </div></form></section>`
       : `<div class="card">${ctx.empty("icon:community", "Sign in to join your class group", "Your class group is shared with everyone taking this course section.", `<a class="btn primary" href="#/login?from=profile">${icon("user")} Sign in</a>`)}</div>`;
     else body = `${ctx.materials.panel(code, { faculty: c.faculty, sec: c.sec, sem })}
       <h3 class="mat-h">Your own links</h3><section class="card stack">
@@ -702,23 +707,152 @@ export function install(ctx) {
     if (chTab === "materials") { const c = myCourses().find((x) => x.code === code) || pastCourse(code); if (c) ctx.materials.mountPanel(el, code, { faculty: c.faculty, sec: c.sec, sem: c.past ? c.sem : S().routineSem }); }
   };
   // The class group tab: reconcile membership, then load the member count and messages, and wire sending.
+  const timeAgo = (d) => {
+    const s = Math.round((Date.now() - new Date(d).getTime()) / 1000);
+    if (isNaN(s) || s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return `${Math.floor(s / 86400)}d ago`;
+  };
+
   async function mountGroup(el, code) {
-    const c = myCourses().find((x) => x.code === code); if (!c) return;
-    const sem = S().routineSem, uid = ctx.C.user?.id;
+    const c = myCourses().find((x) => x.code === code) || pastCourse(code) || { code, sec: "" };
+    const sem = S().routineSem || ctx.currentSemester?.() || "";
+    const uid = ctx.C.user?.id;
     await ctx.cloud.syncCourseGroups(S().routine, sem).catch(() => {});
     const g = await ctx.cloud.courseGroup(code, c.sec, sem).catch(() => null);
-    const list = $("#cg-list", el), count = $("#cg-count", el);
-    if (!g) { if (list) list.innerHTML = `<p class="xs muted">Your class group will appear after your next portal sync.</p>`; if (count) count.textContent = ""; return; }
+    const list = $("#cg-list", el), count = $("#cg-count", el), roster = $("#cg-roster-box", el);
+
+    const renderRoster = (members) => {
+      if (!members || !members.length) {
+        return `<div class="card tight tint-purple" style="padding:10px 14px"><p class="small muted" style="margin:0">${icon("users", "sm")} You're the first one here! Invite your classmates to join this group.</p></div>`;
+      }
+      return `<div class="cg-roster-wrap">
+        <b class="xs" style="text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Classmates Roster (${members.length})</b>
+        <div class="cg-members-grid mt-s" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(160px, 1fr));gap:8px">
+          ${members.map((m, idx) => {
+            const isMe = m.user_id === uid;
+            const label = isMe ? "You (Student)" : `Student ${String(m.user_id || "").slice(0, 8) || (idx + 1)}`;
+            const joinedText = m.joined_at ? `Joined ${timeAgo(m.joined_at)}` : "Enrolled";
+            return `<div class="cg-member-chip ${isMe ? "me" : ""}" style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card-subtle, rgba(139,92,246,0.06));border-radius:8px;border:1px solid ${isMe ? "var(--primary)" : "var(--border)"}">
+              <span class="avatar sm ${isMe ? "purple" : "neutral"}">${isMe ? icon("user", "sm") : icon("cap", "sm")}</span>
+              <div class="min0" style="flex:1">
+                <b class="ellipsis xs" style="display:block">${esc(label)}</b>
+                <span class="xxs muted" style="font-size:11px">${esc(joinedText)}</span>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+    };
+
+    if (!g) {
+      if (list) list.innerHTML = `<p class="xs muted">Your class group will appear after your next portal sync or when the section is created.</p>`;
+      if (count) count.textContent = "1 member";
+      if (roster) roster.innerHTML = renderRoster(uid ? [{ user_id: uid, joined_at: new Date() }] : []);
+      return;
+    }
+
+    const members = g.memberList && g.memberList.length ? g.memberList : (uid ? [{ user_id: uid, joined_at: new Date() }] : []);
+    const memberCount = Math.max(g.members || 0, members.length);
+    if (count) count.textContent = `${memberCount} member${memberCount === 1 ? "" : "s"}`;
+    if (roster) roster.innerHTML = renderRoster(members);
+
     const render = (msgs) => msgs.length ? msgs.map((m) => `<div class="msg-reply ${m.user_id === uid ? "mine" : "staff"}"><b class="xs">${m.user_id === uid ? "You" : "Classmate"}</b><p>${esc(m.body)}</p></div>`).join("") : `<p class="xs muted">No messages yet. Say hi to your class.</p>`;
-    if (count) count.textContent = `${g.members} member${g.members === 1 ? "" : "s"}`;
-    if (list) { list.innerHTML = render(g.messages); list.scrollTop = list.scrollHeight; }
+    if (list) { list.innerHTML = render(g.messages || []); list.scrollTop = list.scrollHeight; }
+
+    $("#cg-invite", el)?.addEventListener("click", async () => {
+      const shareUrl = `${location.origin}/#/course?c=${encodeURIComponent(code)}&tab=group`;
+      const shareData = {
+        title: `${code} Class Group · EWUdiots`,
+        text: `Join the ${code} Section ${c.sec || ""} class group on EWUdiots!`,
+        url: shareUrl
+      };
+      if (navigator.share) {
+        try { await navigator.share(shareData); } catch { /* dismissed */ }
+      } else {
+        await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        toast("Invite link copied!", "success", "Share it with your classmates in WhatsApp or Messenger.");
+      }
+    });
+
     $("#cg-form", el)?.addEventListener("submit", async (e) => {
       e.preventDefault(); const t = $("#cg-text", el), body = t.value.trim(); if (!body) return;
-      const btn = e.target.querySelector("button"); ctx.busy(btn, true, "Sending…");
-      try { const row = await ctx.cloud.sendCourseGroupMessage(g.id, body); t.value = ""; ctx.busy(btn, false); g.messages.push(row); list.innerHTML = render(g.messages); list.scrollTop = list.scrollHeight; }
+      const btn = e.target.querySelector("button[type=submit]") || e.target.querySelector("button"); ctx.busy(btn, true, "Sending…");
+      try {
+        const row = await ctx.cloud.sendCourseGroupMessage(g.id, body);
+        t.value = ""; ctx.busy(btn, false);
+        g.messages.push(row);
+        list.innerHTML = render(g.messages);
+        list.scrollTop = list.scrollHeight;
+      }
       catch (x) { ctx.busy(btn, false); toast("Couldn't send", "error", x.message || "Try again in a moment."); }
     });
   }
+
+  /* ───────── Course Groups Hub (All enrolled courses + classmates) ───────── */
+  pages.coursegroups = () => {
+    const St = S(), courses = myCourses().filter((c) => St.routine.some((r) => r.code === c.code));
+    const sem = St.routineSem || ctx.currentSemester?.() || "";
+    return `${ctx.subHead("Course Groups", `${esc(sem)} · ${courses.length} Courses`, "#/more")}
+      <div style="max-width:860px;margin:0 auto">
+        <section class="card" style="margin-bottom:14px;border-left:4px solid var(--primary)">
+          <div class="row nowrap" style="gap:14px">
+            <span class="itile purple">${icon("community")}</span>
+            <div>
+              <b>Classmates &amp; Section Groups</b>
+              <p class="small muted">Connect with students enrolled in the same course sections as you this semester. Chat, share notes, and collaborate.</p>
+            </div>
+          </div>
+        </section>
+        ${courses.length ? `
+          <div class="searchbar" style="margin-bottom:14px">
+            ${icon("search")}
+            <input class="input" id="cg-search" type="search" placeholder="Search your course groups…" aria-label="Search course groups">
+          </div>
+          <div class="grid g2" id="cg-grid">
+            ${courses.map((c) => {
+              const fac = ctx.facName(c.faculty) || c.faculty || "TBA";
+              return `<article class="card cg-card" data-code="${esc(c.code)}">
+                <div class="row between" style="margin-bottom:8px">
+                  <span class="pill purple"><b>${esc(c.code)}</b></span>
+                  ${c.sec ? `<span class="pill">Section ${esc(c.sec)}</span>` : ""}
+                </div>
+                <h3 style="margin:0 0 6px;font-size:16px" class="ellipsis">${esc(c.title || c.code)}</h3>
+                <p class="small muted" style="margin:0 0 12px">${icon("user", "sm")} ${esc(fac)} · ${icon("calendar", "sm")} ${esc(sem)}</p>
+                <div class="row between" style="border-top:1px solid var(--border);padding-top:10px;margin-top:auto">
+                  <span class="xs muted cg-card-count" data-cg-count="${esc(c.code)}">${icon("users", "sm")} Checking members…</span>
+                  <a class="btn sm primary" href="#/course?c=${encodeURIComponent(c.code)}&tab=group">${icon("community", "sm")} Open Group</a>
+                </div>
+              </article>`;
+            }).join("")}
+          </div>`
+          : `<div class="card">${ctx.empty("icon:community", "No Enrolled Courses Yet", "Sync your routine from the student portal to automatically join your section groups and meet your classmates.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync Portal Routine</a>`)}</div>`
+        }
+      </div>`;
+  };
+
+  pages.coursegroups.mount = (el) => {
+    const qInput = $("#cg-search", el);
+    if (qInput) {
+      qInput.addEventListener("input", (e) => {
+        const val = e.target.value.toLowerCase().trim();
+        $$(".cg-card", el).forEach((card) => {
+          const text = card.textContent.toLowerCase();
+          card.hidden = val && !text.includes(val);
+        });
+      });
+    }
+    const sem = S().routineSem || ctx.currentSemester?.() || "";
+    myCourses().filter((c) => S().routine.some((r) => r.code === c.code)).forEach(async (c) => {
+      const g = await ctx.cloud.courseGroup(c.code, c.sec, sem).catch(() => null);
+      const countEl = $(`[data-cg-count="${CSS.escape(c.code)}"]`, el);
+      if (countEl) {
+        const n = g ? (g.members || g.memberList?.length || 0) : 1;
+        countEl.innerHTML = `${icon("users", "sm")} ${n} member${n === 1 ? "" : "s"}`;
+      }
+    });
+  };
 
   /* ───────── Achievements + semester card ───────── */
   let allBadges = false;

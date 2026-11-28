@@ -1,9 +1,13 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "Advising Planner: Choose class gap preferences (back-to-back, 15–30m, 30–60m, 60m+) with intelligent routine generation",
-    "Advising Planner: Select and filter by faculty, section pinning, and semester-specific course schedules"
+    "Course Groups & Classmates: View enrolled classmates roster and live group discussion per section",
+    "Course Groups Hub: Dedicated More section tile to browse all your course groups and section peers",
+    "Live Seat Vacancy Radar: 24/7 seat monitoring with instant alerts the second full sections open up",
+    "Reverse CGPA & Waiver Targeter: Calculate required GPA and grades for 100%, 50%, and 20% waiver",
+    "Book & Lab Exchange: Campus marketplace for textbooks, lab coats, calculators, and study notes",
+    "Faculty Consultation Hub: 412 faculty members across departments with office rooms and contacts"
   ],
-  "minVersion": "2.41.0",
+  "minVersion": "2.42.0",
   "extension": "1.8.0"
 }

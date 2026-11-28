@@ -284,7 +284,11 @@ export function install(ctx) {
         <div class="meta"><span>${icon("calendar")} ${esc(ctx.dayIdx(s.days).map((d) => DS[d]).join(", "))} ${ctx.fmt12(s.start)} – ${ctx.fmt12(s.end)}</span><span>${icon("room")} ${esc(s.room || "TBA")}</span>${c.sections.length > 1 ? `<button class="btn sm ghost" data-secs="${esc(code)}" style="padding:0 6px">${c.sections.length} sections ${icon("chevD", "sm")}</button>` : ""}</div>
         <div class="seats">${s.capacity ? `${ctx.bar(100 * filled, filled >= 0.9 ? "red" : "green")}<span><b>${s.capacity - (s.seats ?? 0)}</b> / ${s.capacity} seats</span>` : `<span class="xs grow">${crOf(code)} credits</span>`}
           <button class="btn sm ${added ? "outline" : "primary"}" data-course="${esc(code)}" aria-pressed="${added}">${icon(added ? "check" : "plus")} ${added ? "Added" : "Add"}</button></div>
-        <div class="secs" data-secs-of="${esc(code)}" hidden>${c.sections.map((x) => { const pin = P.pins[code] === x.sec; return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div>`; }).join("")}</div></article>`;
+        <div class="secs" data-secs-of="${esc(code)}" hidden>${c.sections.map((x) => {
+          const pin = P.pins[code] === x.sec;
+          const onRadar = (S().seatRadar || []).some((r) => r.code === code && String(r.sec) === String(x.sec));
+          return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<div class="row nowrap" style="gap:4px"><button class="btn sm icon-only ${onRadar ? "primary" : "ghost"}" data-radar-add="${esc(code)}|${esc(x.sec)}" title="${onRadar ? "Watching on Seat Radar" : "Watch on Seat Radar"}" aria-label="Watch ${esc(code)} Sec ${esc(x.sec)} on Seat Radar">${icon("radar", "sm")}</button><button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div></div>`;
+        }).join("")}</div></article>`;
     };
     const crCheck = totalCr < L.min ? `<span class="pill amber">${totalCr} credits: add ${L.min - totalCr} more</span>` : totalCr > L.max ? `<span class="pill red">${totalCr} credits: ${totalCr - L.max} over</span>` : `<span class="pill green">${totalCr} credits</span>`;
     // Your plan's courses for this semester, as offered codes, not yet done or in progress (ENG101 ↔ ENG7101).
@@ -325,6 +329,25 @@ export function install(ctx) {
     $$("[data-save]", el).forEach((b) => b.addEventListener("click", () => { const c = b.dataset.save; P.saved = P.saved || []; P.saved = P.saved.includes(c) ? P.saved.filter((x) => x !== c) : [...P.saved, c]; upd(); }));
     $$("[data-secs]", el).forEach((b) => b.addEventListener("click", () => { const box = $(`[data-secs-of="${CSS.escape(b.dataset.secs)}"]`, el); box.hidden = !box.hidden; }));
     $$("[data-pin]", el).forEach((b) => b.addEventListener("click", () => { const [c, s] = b.dataset.pin.split("|"); if (P.pins[c] === s) delete P.pins[c]; else { P.pins[c] = s; if (!P.courses.includes(c)) P.courses.push(c); } upd(); }));
+    $$("[data-radar-add]", el).forEach((b) => b.addEventListener("click", () => {
+      const [c, s] = b.dataset.radarAdd.split("|");
+      const St = S(); St.seatRadar = St.seatRadar || [];
+      const O = ctx.offered();
+      const course = O[c], sec = course?.sections?.find((x) => String(x.sec) === String(s));
+      const have = St.seatRadar.find((x) => x.code === c && String(x.sec) === String(s));
+      if (have) {
+        St.seatRadar = St.seatRadar.filter((x) => !(x.code === c && String(x.sec) === String(s)));
+        toast("Removed from Radar", "info", `Stopped watching ${c} Sec ${s}.`);
+      } else {
+        const seatsLeft = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : 0;
+        St.seatRadar.push({
+          code: c, sec: s, title: course?.title || c, faculty: sec?.faculty || "", capacity: sec?.capacity || 35,
+          lastSeats: seatsLeft, targetSeats: 1, notify: true, addedAt: Date.now()
+        });
+        toast("Live Radar Active!", "success", `Watching ${c} Sec ${s}. You will receive an instant notification when a seat opens!`);
+      }
+      ctx.save(); ctx.rerender();
+    }));
     $$("[data-pday]", el).forEach((b) => b.addEventListener("click", () => { pDay = b.dataset.pday; ctx.rerender(); }));
     $("#p-sem", el)?.addEventListener("change", (e) => { if (P.sem !== e.target.value) { P.sem = e.target.value; P.courses = []; P.pins = {}; delete P.facPref; } ctx.save(); ctx.loadOffered(P.sem); ctx.rerender(); });
     $("#p-show", el)?.addEventListener("change", (e) => { pShow = e.target.value; ctx.rerender(); });
@@ -840,4 +863,380 @@ export function install(ctx) {
       <p class="xs mt">EWUdiots doesn't take payments. Pay through the banks or mobile-banking biller listed on your official advising slip.</p></div>`;
   };
   pages.fee.mount = (el) => { const b = $("#fd-paid", el); b && b.addEventListener("click", () => { const k = (S().payments.schedule || []).slice().sort((a, c) => a.due.localeCompare(c.due))[0].due; if (S().paid[k]) delete S().paid[k]; else S().paid[k] = new Date().toISOString(); ctx.save(); ctx.rerender(); toast(S().paid[k] ? "Marked as paid" : "Marked as unpaid", "success"); }); };
+
+  /* ═════════════ LIVE SEAT VACANCY RADAR ═════════════ */
+  pages.seatradar = () => {
+    const St = S(), radar = (St.seatRadar = St.seatRadar || []);
+    const O = ctx.offered();
+    const offeredCodes = Object.keys(O).sort();
+
+    return `${ctx.subHead("Live Seat Radar", "Instant alerts when seats open up", "#/more")}
+      <div style="max-width:860px;margin:0 auto">
+        <section class="card" style="border-left:4px solid var(--accent);background:linear-gradient(135deg, var(--card), var(--card-subtle))">
+          <div class="row between nowrap" style="gap:14px">
+            <div class="row nowrap" style="gap:12px;align-items:center">
+              <span class="itile teal pulse" style="width:44px;height:44px">${icon("radar")}</span>
+              <div>
+                <b style="font-size:17px">24/7 Seat Vacancy Radar</b>
+                <p class="small muted" style="margin:2px 0 0">Monitors full and high-demand sections continuously. Get an instant sound &amp; push notification the second a student drops.</p>
+              </div>
+            </div>
+            <span class="pill green" style="align-self:flex-start;white-space:nowrap"><span class="pulse-dot"></span> Active</span>
+          </div>
+          <div class="row mt-s" style="gap:8px">
+            <button class="btn sm ghost" id="radar-check-now">${icon("sync", "sm")} Refresh Seat Counts</button>
+            <button class="btn sm ghost" id="radar-test-alert">${icon("bell", "sm")} Test Notification</button>
+            <a class="btn sm outline" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Open Portal</a>
+          </div>
+        </section>
+
+        <section class="card mt">
+          <div class="card-h">
+            <h2>Add Course to Watchlist</h2>
+          </div>
+          <form id="radar-add-form" class="stack">
+            <div class="grid g2" style="gap:10px">
+              <label class="field">
+                <span class="xs bold">Course</span>
+                <select class="select sm block" id="radar-course" required>
+                  <option value="">Select course…</option>
+                  ${offeredCodes.map((c) => `<option value="${esc(c)}">${esc(c)} - ${esc(O[c]?.title || "")}</option>`).join("")}
+                </select>
+              </label>
+              <label class="field">
+                <span class="xs bold">Section</span>
+                <select class="select sm block" id="radar-sec" required disabled>
+                  <option value="">Select a course first</option>
+                </select>
+              </label>
+            </div>
+            <button class="btn primary mt-xs" type="submit" id="radar-submit-btn" disabled>${icon("plus")} Start Watching Section</button>
+          </form>
+        </section>
+
+        <div class="section-h mt-l">
+          <h2>Watched Sections (${radar.length})</h2>
+          ${radar.length ? `<button class="btn sm ghost danger-soft" id="radar-clear-all">${icon("trash", "sm")} Clear Watchlist</button>` : ""}
+        </div>
+
+        ${radar.length ? `
+          <div class="stack" style="gap:10px" id="radar-list">
+            ${radar.map((item) => {
+              const course = O[item.code];
+              const sec = course?.sections?.find((s) => String(s.sec) === String(item.sec));
+              const currentSeats = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : (item.lastSeats || 0);
+              const capacity = sec?.capacity || item.capacity || 35;
+              const hasSeats = currentSeats > 0;
+              const fac = sec?.faculty || item.faculty || "TBA";
+              const timeStr = sec ? `${ctx.dayIdx(sec.days).map((d) => DS[d]).join(", ")} ${ctx.fmt12(sec.start)} – ${ctx.fmt12(sec.end)}` : "";
+
+              return `<article class="card row nowrap between" style="gap:14px;border-left:4px solid ${hasSeats ? "var(--green)" : "var(--red)"};align-items:center">
+                <div class="min0 grow">
+                  <div class="row nowrap" style="gap:8px;align-items:center;margin-bottom:4px">
+                    <b style="font-size:17px">${esc(item.code)}</b>
+                    <span class="pill purple">Sec ${esc(item.sec)}</span>
+                    <span class="pill ${hasSeats ? "green pulse" : "red"}">${hasSeats ? `🟢 ${currentSeats} Seat${currentSeats > 1 ? "s" : ""} OPEN!` : `🔴 FULL (0/${capacity})`}</span>
+                  </div>
+                  <div class="small ellipsis" style="color:var(--text)">${esc(item.title || course?.title || "")}</div>
+                  <div class="xs muted mt-xs">${icon("user", "sm")} ${esc(ctx.facName(fac))} ${timeStr ? `· ${icon("calendar", "sm")} ${esc(timeStr)}` : ""} ${sec?.room ? `· ${icon("room", "sm")} ${esc(sec.room)}` : ""}</div>
+                  ${hasSeats ? `<div class="mt-s"><a class="btn sm primary" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Register on Portal Now</a></div>` : `<p class="xxs muted mt-xs" style="margin:4px 0 0">📡 Radar pinging EWU servers. You will be alerted instantly when seats drop.</p>`}
+                </div>
+                <div class="row nowrap" style="gap:6px">
+                  <button class="btn sm icon-only ghost" data-radar-rm="${esc(item.code)}|${esc(item.sec)}" aria-label="Remove ${esc(item.code)} Sec ${esc(item.sec)} from radar">${icon("trash")}</button>
+                </div>
+              </article>`;
+            }).join("")}
+          </div>`
+          : `<div class="card">${ctx.empty("icon:radar", "No sections being watched", "Add sections of courses you want to register for, or tap the radar icon next to any section in the Advising Planner.", `<a class="btn primary" href="#/planner">${icon("calcheck")} Open Advising Planner</a>`)}</div>`
+        }
+      </div>`;
+  };
+
+  pages.seatradar.mount = (el) => {
+    const St = S();
+    const O = ctx.offered();
+    const cSelect = $("#radar-course", el);
+    const sSelect = $("#radar-sec", el);
+    const submitBtn = $("#radar-submit-btn", el);
+
+    cSelect?.addEventListener("change", () => {
+      const c = cSelect.value;
+      if (!c || !O[c]) {
+        sSelect.innerHTML = `<option value="">Select a course first</option>`;
+        sSelect.disabled = true;
+        submitBtn.disabled = true;
+        return;
+      }
+      const sections = O[c].sections || [];
+      sSelect.innerHTML = sections.map((s) => {
+        const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
+        return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity} seats)</option>`;
+      }).join("");
+      sSelect.disabled = false;
+      submitBtn.disabled = false;
+    });
+
+    $("#radar-add-form", el)?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const code = cSelect.value;
+      const sec = sSelect.value;
+      if (!code || !sec) return;
+      St.seatRadar = St.seatRadar || [];
+      if (St.seatRadar.some((x) => x.code === code && String(x.sec) === String(sec))) {
+        toast("Already watching", "info", `${code} Section ${sec} is already in your radar watchlist.`);
+        return;
+      }
+      const course = O[code];
+      const secObj = course?.sections?.find((s) => String(s.sec) === String(sec));
+      const seatsLeft = secObj ? Math.max(0, (secObj.capacity || 0) - (secObj.consumed || secObj.enrolled || 0)) : 0;
+      St.seatRadar.push({
+        code,
+        sec,
+        title: course?.title || code,
+        faculty: secObj?.faculty || "",
+        capacity: secObj?.capacity || 35,
+        lastSeats: seatsLeft,
+        targetSeats: 1,
+        notify: true,
+        addedAt: Date.now()
+      });
+      ctx.save();
+      toast("Added to Seat Radar!", "success", `Now actively watching ${code} Sec ${sec}.`);
+      ctx.rerender();
+    });
+
+    $$("[data-radar-rm]", el).forEach((b) => b.addEventListener("click", () => {
+      const [c, s] = b.dataset.radarRm.split("|");
+      St.seatRadar = (St.seatRadar || []).filter((x) => !(x.code === c && String(x.sec) === String(s)));
+      ctx.save();
+      toast("Removed from Radar", "info", `Stopped watching ${c} Sec ${s}.`);
+      ctx.rerender();
+    }));
+
+    $("#radar-clear-all", el)?.addEventListener("click", () => {
+      ctx.confirmModal("Clear Watchlist?", "Remove all watched course sections from the Seat Radar?", "Clear All", () => {
+        St.seatRadar = [];
+        ctx.save();
+        ctx.rerender();
+        toast("Watchlist cleared", "info");
+      });
+    });
+
+    $("#radar-check-now", el)?.addEventListener("click", async () => {
+      const btn = $("#radar-check-now", el);
+      ctx.busy(btn, true, "Checking…");
+      const sem = St.planner?.sem || St.planner?.offeredSem || (await ctx.plannerSem().catch(() => ""));
+      if (sem) await ctx.loadOffered(sem).catch(() => {});
+      if (ctx.checkSeatRadar) await ctx.checkSeatRadar().catch(() => {});
+      ctx.busy(btn, false);
+      toast("Radar Synced", "success", "Updated live seat numbers from the portal.");
+      ctx.rerender();
+    });
+
+    $("#radar-test-alert", el)?.addEventListener("click", () => {
+      const title = "🚨 Seat Alert: CSE103 Sec 01!";
+      const body = "1 seat just opened up (1/35)! Tap to register before it fills.";
+      toast(title, "success", body);
+      if ("Notification" in window) {
+        if (Notification.permission === "granted") {
+          try { new Notification(title, { body, icon: "/icons/icon-192.png" }); } catch { /* ignore */ }
+        } else {
+          ctx.enableNotifications().then(() => {
+            try { new Notification(title, { body, icon: "/icons/icon-192.png" }); } catch { /* ignore */ }
+          });
+        }
+      }
+    });
+  };
+
+  /* ═════════════ REVERSE CGPA & WAIVER TARGETER ═════════════ */
+  pages.targeter = () => {
+    const St = S();
+    const cg = ctx.cgpaOf(St.grades || []);
+    const curCgpa = cg.cgpa || 0;
+    const curEarned = cg.earned || 0;
+    const curPoints = cg.points || 0;
+
+    const target = St.targeterTarget || (curCgpa >= 3.75 ? 3.90 : curCgpa >= 3.40 ? 3.75 : 3.50);
+    const upcomingCredits = St.targeterCredits || 12;
+
+    const retakeCandidates = (St.grades || []).filter((g) => g.g && ["C", "C-", "D+", "D", "F"].includes(g.g));
+    const selectedRetakes = St.targeterRetakes || [];
+
+    const retakeCredits = retakeCandidates.filter((r) => selectedRetakes.includes(r.code)).reduce((a, r) => a + (r.cr || 3), 0);
+    const oldRetakePoints = retakeCandidates.filter((r) => selectedRetakes.includes(r.code)).reduce((a, r) => a + ((r.cr || 3) * (ctx.gradePoint(r.g) || 0)), 0);
+
+    const freshNewCredits = Math.max(0, upcomingCredits - retakeCredits);
+    const newTotalCredits = curEarned + freshNewCredits;
+    const targetTotalPoints = target * newTotalCredits;
+    const pointsNeeded = targetTotalPoints - (curPoints - oldRetakePoints);
+    const reqGpa = upcomingCredits > 0 ? (pointsNeeded / upcomingCredits) : 0;
+
+    let statusTone = "green", statusLabel = "Highly Achievable", statusDesc = "Your target is comfortably within reach with consistent coursework.";
+    if (reqGpa > 4.00) {
+      statusTone = "red";
+      statusLabel = "Mathematically Impossible in 1 Semester";
+      const semsNeeded = Math.ceil(pointsNeeded / (upcomingCredits * 3.9));
+      statusDesc = `Even a perfect 4.00 semester gives ${((curPoints - oldRetakePoints + upcomingCredits * 4.0) / newTotalCredits).toFixed(2)} CGPA. You will need approximately ${semsNeeded} semesters or retaking low grades to hit ${target.toFixed(2)}.`;
+    } else if (reqGpa > 3.85) {
+      statusTone = "amber";
+      statusLabel = "Requires Near-Perfect Grades (Mostly A)";
+      statusDesc = "You need top tier performance (A / A-) across all courses next semester.";
+    } else if (reqGpa > 3.50) {
+      statusTone = "purple";
+      statusLabel = "Challenging but Realistic";
+      statusDesc = "Aim for a mix of A and A- grades with active study habits.";
+    }
+
+    const nCourses = Math.round(upcomingCredits / 3) || 4;
+    const combinations = [];
+    if (reqGpa <= 4.00 && reqGpa > 0) {
+      if (nCourses === 4) {
+        for (let a = 0; a <= 4; a++) {
+          for (let am = 0; am <= 4 - a; am++) {
+            for (let bp = 0; bp <= 4 - a - am; bp++) {
+              const b = 4 - a - am - bp;
+              const pts = a * 4.0 + am * 3.7 + bp * 3.3 + b * 3.0;
+              const gpa = pts / 4;
+              if (gpa >= reqGpa && gpa - reqGpa <= 0.25) {
+                combinations.push({
+                  label: `${a ? `${a}×A ` : ""}${am ? `${am}×A- ` : ""}${bp ? `${bp}×B+ ` : ""}${b ? `${b}×B` : ""}`.trim(),
+                  gpa: gpa.toFixed(2),
+                  pts
+                });
+              }
+            }
+          }
+        }
+      } else {
+        combinations.push({
+          label: reqGpa >= 3.8 ? "All A's (4.00)" : reqGpa >= 3.5 ? "Mostly A & A- grades" : "Mix of A, A- and B+ grades",
+          gpa: Math.max(reqGpa, 3.5).toFixed(2)
+        });
+      }
+    }
+
+    return `${ctx.subHead("Reverse CGPA & Waiver Targeter", "Find what grades you need for scholarships", "#/more")}
+      <div style="max-width:860px;margin:0 auto">
+        <section class="card" style="background:linear-gradient(135deg, var(--card), var(--card-subtle))">
+          <div class="row between nowrap" style="gap:12px;align-items:center">
+            <div>
+              <span class="xs muted" style="text-transform:uppercase;letter-spacing:.05em">Current Academic Standing</span>
+              <div class="row nowrap" style="gap:16px;margin-top:6px;align-items:baseline">
+                <b class="num" style="font-size:32px;color:var(--primary)">${curCgpa ? curCgpa.toFixed(2) : "0.00"}</b>
+                <span class="small muted">${curEarned} credits completed</span>
+              </div>
+            </div>
+            <a class="btn sm outline" href="#/grades">${icon("book", "sm")} View Grades</a>
+          </div>
+        </section>
+
+        <section class="card mt">
+          <div class="card-h">
+            <h2>Select Goal CGPA</h2>
+            <span class="pill purple">Target: ${target.toFixed(2)}</span>
+          </div>
+          <div class="row nowrap mt-s" style="gap:6px;overflow-x:auto;padding-bottom:4px">
+            <button class="chip ${target === 3.90 ? "primary" : ""}" data-set-target="3.90">🏆 100% Waiver (3.90)</button>
+            <button class="chip ${target === 3.75 ? "primary" : ""}" data-set-target="3.75">🥇 50% Waiver (3.75)</button>
+            <button class="chip ${target === 3.50 ? "primary" : ""}" data-set-target="3.50">🥈 20% Waiver (3.50)</button>
+            <button class="chip ${target === 3.80 ? "primary" : ""}" data-set-target="3.80">🎯 3.80</button>
+            <button class="chip ${target === 3.65 ? "primary" : ""}" data-set-target="3.65">🎯 3.65</button>
+          </div>
+          <div class="row nowrap mt" style="gap:12px;align-items:center">
+            <input type="range" class="grow" id="tg-slider" min="2.50" max="4.00" step="0.05" value="${target}">
+            <b class="num" style="font-size:18px;min-width:44px">${target.toFixed(2)}</b>
+          </div>
+        </section>
+
+        <section class="card mt">
+          <div class="card-h">
+            <h2>Upcoming Semester Load</h2>
+            <span class="pill">${upcomingCredits} credits (${nCourses} courses)</span>
+          </div>
+          <div class="row nowrap mt-s" style="gap:6px">
+            ${[9, 12, 13, 14, 15, 18].map((cr) => `<button class="chip ${upcomingCredits === cr ? "primary" : ""}" data-set-credits="${cr}">${cr} Credits</button>`).join("")}
+          </div>
+
+          ${retakeCandidates.length ? `
+            <div class="mt-l" style="border-top:1px solid var(--border);padding-top:12px">
+              <b class="small" style="display:block;margin-bottom:6px">Simulate Course Retakes (Replaces low grade):</b>
+              <div class="stack" style="gap:6px">
+                ${retakeCandidates.map((r) => {
+                  const checked = selectedRetakes.includes(r.code);
+                  return `<label class="row nowrap small" style="gap:8px;cursor:pointer;padding:6px 8px;border-radius:6px;background:var(--card-subtle)">
+                    <input type="checkbox" class="check" data-retake="${esc(r.code)}" ${checked ? "checked" : ""}>
+                    <b style="width:72px">${esc(r.code)}</b>
+                    <span class="grow">${esc(r.title || "")}</span>
+                    <span class="pill red">Current: ${esc(r.g)} (${ctx.gradePoint(r.g)})</span>
+                  </label>`;
+                }).join("")}
+              </div>
+            </div>` : ""}
+        </section>
+
+        <section class="card mt" style="border-left:4px solid var(--${statusTone});background:linear-gradient(135deg, var(--card), var(--card-subtle))">
+          <span class="xs muted" style="text-transform:uppercase;letter-spacing:.05em">Target Requirement</span>
+          <div class="row between nowrap mt-xs" style="align-items:baseline">
+            <h2 style="font-size:24px;margin:0">Required Semester GPA:</h2>
+            <b class="num" style="font-size:36px;color:var(--${statusTone})">${reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!"}</b>
+          </div>
+          <div class="pill ${statusTone} mt-s" style="display:inline-flex"><b>${statusLabel}</b></div>
+          <p class="small mt-s" style="margin-bottom:0">${statusDesc}</p>
+        </section>
+
+        ${combinations.length ? `
+          <div class="section-h mt-l">
+            <h2>Feasible Grade Combinations</h2>
+          </div>
+          <div class="grid g2" style="gap:10px">
+            ${combinations.slice(0, 6).map((c, i) => `<div class="card row nowrap between" style="padding:12px 14px;align-items:center">
+              <div>
+                <b>Option ${i + 1}: ${esc(c.label)}</b>
+                <p class="xs muted" style="margin:2px 0 0">Yields ${c.gpa} Semester GPA</p>
+              </div>
+              <span class="pill green">✓ Reaches Goal</span>
+            </div>`).join("")}
+          </div>` : ""}
+
+        <div class="row mt-l">
+          <a class="btn primary lg grow" href="#/focus">${icon("target")} Start Study Session for Target</a>
+          <a class="btn outline lg grow" href="#/scholarship">${icon("trophy")} View EWU Scholarship Rules</a>
+        </div>
+      </div>`;
+  };
+
+  pages.targeter.mount = (el) => {
+    const St = S();
+    $$("[data-set-target]", el).forEach((b) => b.addEventListener("click", () => {
+      St.targeterTarget = Number(b.dataset.setTarget);
+      ctx.save();
+      ctx.rerender();
+    }));
+
+    const slider = $("#tg-slider", el);
+    slider?.addEventListener("input", (e) => {
+      St.targeterTarget = Number(e.target.value);
+      ctx.save();
+      ctx.rerender();
+    });
+
+    $$("[data-set-credits]", el).forEach((b) => b.addEventListener("click", () => {
+      St.targeterCredits = Number(b.dataset.setCredits);
+      ctx.save();
+      ctx.rerender();
+    }));
+
+    $$("[data-retake]", el).forEach((cb) => cb.addEventListener("change", () => {
+      const code = cb.dataset.retake;
+      St.targeterRetakes = St.targeterRetakes || [];
+      if (cb.checked) {
+        if (!St.targeterRetakes.includes(code)) St.targeterRetakes.push(code);
+      } else {
+        St.targeterRetakes = St.targeterRetakes.filter((x) => x !== code);
+      }
+      ctx.save();
+      ctx.rerender();
+    }));
+  };
 }

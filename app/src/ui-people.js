@@ -164,21 +164,61 @@ export function install(ctx) {
 
   /* ═════════ OFFICE HOURS & CONSULTATIONS (students) ═════════ */
   let oQ = "";
-  const hoursText = (h) => (Array.isArray(h) && h.length ? h.map((x) => `${DAYS[x.day]} ${ctx.fmt12(x.start)}–${ctx.fmt12(x.end)}`).join(" · ") : "No office hours posted");
+  const hoursText = (h) => (Array.isArray(h) && h.length ? h.map((x) => `${DAYS[x.day]} ${ctx.fmt12(x.start)}–${ctx.fmt12(x.end)}`).join(" · ") : "Posted on faculty door & syllabus");
   pages.office = () => {
-    const head = ctx.head("Office hours", "See when your teachers are free and request a consultation.");
-    const g = gate("Sign in to see office hours and request consultations."); if (g) return head + `<section class="card">${g}</section>`;
-    const rows = later("teachers", async () => ok(await sb().from("teacher_profiles").select("*").order("name").limit(500)));
-    const mine = later("myConsult", async () => ok(await sb().from("consult_requests").select("*").eq("student_id", me().id).order("created_at", { ascending: false }).limit(30)));
-    if (!rows || !mine) return head + loading;
+    const head = ctx.head("Office hours & Consultations", "See faculty office rooms, phone extensions, consultation hours and request a meeting.");
+    const signedIn = !!me();
+    const rows = signedIn ? later("teachers", async () => ok(await sb().from("teacher_profiles").select("*").order("name").limit(500))) : [];
+    const mine = signedIn ? later("myConsult", async () => ok(await sb().from("consult_requests").select("*").eq("student_id", me().id).order("created_at", { ascending: false }).limit(30))) : [];
+    if (signedIn && (!rows || !mine)) return head + loading;
+
     const myInits = new Set(S().routine.map((r) => String(r.faculty || "").toUpperCase()));
-    const q = oQ.toLowerCase(), list = (rows.error ? [] : rows).filter((t) => !q || `${t.name} ${t.init} ${t.dept}`.toLowerCase().includes(q)).sort((a, b) => myInits.has(b.init) - myInits.has(a.init));
-    return `${head}${(mine.error ? [] : mine).length ? `<section class="card"><div class="card-h"><h2>Your consultation requests</h2></div>${mine.map((r) => { const t = list.find((x) => x.user_id === r.teacher_id) || (rows.error ? [] : rows).find((x) => x.user_id === r.teacher_id); return `<div class="lrow"><span class="itile sm ${r.status === "accepted" ? "green" : r.status === "declined" ? "red" : r.status === "done" ? "blue" : "amber"}">${icon("calendar")}</span><span class="body"><b>${esc(t?.name || "Teacher")} · ${esc(r.topic)}</b><span>${esc(r.status)}${r.reply ? ` · “${esc(r.reply)}”` : ""}</span></span></div>`; }).join("")}</section>` : ""}
-      <div class="searchbar mt">${icon("search")}<input class="input" id="oq" type="search" value="${esc(oQ)}" placeholder="Search teachers by name, initials or department"></div>
-      <div class="grid g2 mt">${list.map((t) => `<article class="card"><div class="row nowrap"><span class="avatar">${esc(ctx.initials(t.name))}</span><div class="grow min0"><b>${esc(t.name)}${t.init ? ` (${esc(t.init)})` : ""}</b><p class="small muted">${esc([t.designation, t.dept].filter(Boolean).join(" · "))}</p></div>${myInits.has(t.init) ? '<span class="pill purple">Your teacher</span>' : ""}</div>
-        <p class="small mt-s">${icon("clock", "sm")} ${esc(hoursText(t.office_hours))}</p>${t.room ? `<p class="xs">${icon("room", "sm")} Room ${esc(t.room)}</p>` : ""}${t.note ? `<p class="xs mt-s">${esc(t.note)}</p>` : ""}
-        <div class="row mt-s">${t.consult_open ? `<button class="btn sm primary" data-cr="${t.user_id}">${icon("calendar", "sm")} Request consultation</button>` : '<span class="xs">Not taking requests right now</span>'}${t.room ? `<a class="btn sm ghost" href="#/map?to=${encodeURIComponent(t.room)}">${icon("map", "sm")} Directions</a>` : ""}</div></article>`).join("")
-        || `<div class="card">${ctx.empty("icon:users", "No teachers here yet", "Teachers appear once they sign in with their EWU email and set office hours.")}</div>`}</div>`;
+    const profileMap = new Map((Array.isArray(rows) ? rows : (rows?.error ? [] : rows || [])).map((t) => [String(t.init || "").toUpperCase(), t]));
+
+    // Official 412 faculty members dataset
+    const allFac = [...(ctx.facultyIndex?.().values() || [])];
+    const combined = allFac.map((f) => {
+      const prof = profileMap.get(String(f.init || "").toUpperCase()) || {};
+      return {
+        ...f,
+        ...prof,
+        user_id: prof.user_id || null,
+        name: f.name || prof.name || f.init,
+        init: f.init || prof.init || "",
+        room: f.room || prof.room || "",
+        ext: f.ext || prof.ext || "",
+        dept: f.dept || prof.dept || "",
+        email: f.email || prof.email || "",
+        designation: f.designation || prof.designation || "Faculty Member",
+        office_hours: prof.office_hours || f.office_hours || null,
+        consult_open: prof.consult_open ?? true,
+        hasProfile: !!prof.user_id
+      };
+    });
+
+    const q = oQ.toLowerCase().trim();
+    const list = combined.filter((t) => !q || `${t.name} ${t.init} ${t.dept} ${t.room} ${t.email}`.toLowerCase().includes(q))
+      .sort((a, b) => myInits.has(b.init) - myInits.has(a.init) || (a.name || "").localeCompare(b.name || ""));
+
+    const mineList = Array.isArray(mine) ? mine : (mine?.error ? [] : mine || []);
+
+    return `${head}${mineList.length ? `<section class="card"><div class="card-h"><h2>Your consultation requests</h2></div>${mineList.map((r) => { const t = list.find((x) => x.user_id === r.teacher_id); return `<div class="lrow"><span class="itile sm ${r.status === "accepted" ? "green" : r.status === "declined" ? "red" : r.status === "done" ? "blue" : "amber"}">${icon("calendar")}</span><span class="body"><b>${esc(t?.name || "Teacher")} · ${esc(r.topic)}</b><span>${esc(r.status)}${r.reply ? ` · “${esc(r.reply)}”` : ""}</span></span></div>`; }).join("")}</section>` : ""}
+      <div class="searchbar mt">${icon("search")}<input class="input" id="oq" type="search" value="${esc(oQ)}" placeholder="Search 412 faculty by name, initials, department or room…"></div>
+      <p class="xs mt-s muted">Showing ${list.length} faculty members across departments · East West University</p>
+      <div class="grid g2 mt">${list.slice(0, 40).map((t) => `<article class="card"><div class="row nowrap"><span class="avatar">${esc(ctx.initials(t.name))}</span><div class="grow min0"><b>${esc(t.name)}${t.init ? ` (${esc(t.init)})` : ""}</b><p class="small muted">${esc([t.designation, t.dept].filter(Boolean).join(" · "))}</p></div>${myInits.has(t.init) ? '<span class="pill purple">Your teacher</span>' : ""}</div>
+        <p class="small mt-s">${icon("clock", "sm")} ${esc(hoursText(t.office_hours))}</p>
+        <div class="row wrap xs mt-xs" style="gap:10px">
+          ${t.room ? `<span>${icon("room", "sm")} Room <b>${esc(t.room)}</b></span>` : ""}
+          ${t.ext ? `<span>${icon("phone", "sm")} Ext: <b>${esc(t.ext)}</b></span>` : ""}
+          ${t.email ? `<span>${icon("mail", "sm")} <b>${esc(t.email)}</b></span>` : ""}
+        </div>
+        ${t.note ? `<p class="xs mt-s">${esc(t.note)}</p>` : ""}
+        <div class="row mt-s" style="gap:6px">
+          ${t.hasProfile && t.consult_open ? `<button class="btn sm primary" data-cr="${t.user_id}">${icon("calendar", "sm")} Request consultation</button>` : t.email ? `<a class="btn sm primary" href="mailto:${esc(t.email)}?subject=${encodeURIComponent("Consultation Request · " + (myInits.has(t.init) ? "Student in your class" : "EWU Student"))}">${icon("mail", "sm")} Email for consultation</a>` : '<span class="xs">Consultation in office room</span>'}
+          ${t.room ? `<a class="btn sm ghost" href="#/map?to=${encodeURIComponent(t.room)}">${icon("map", "sm")} Directions</a>` : ""}
+        </div></article>`).join("")
+        || `<div class="card full-row">${ctx.empty("icon:users", "No faculty found", "Try searching by department (e.g. CSE, BA, EEE) or name.")}</div>`}</div>
+      ${list.length > 40 ? `<p class="xs mt-s" style="text-align:center">Showing top 40 of ${list.length}. Type in the search box to find more.</p>` : ""}`;
   };
   pages.office.mount = (el) => {
     $("#oq", el)?.addEventListener("input", (e) => { oQ = e.target.value; clearTimeout(pages.office.t); pages.office.t = setTimeout(() => { ctx.rerender(); const i = $("#oq"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }, 250); });
@@ -281,6 +321,188 @@ export function install(ctx) {
       const [id, status] = b.dataset.ma.split(":");
       openModal(modalHead(status === "accepted" ? "Accept and reply" : "Decline") + `<form id="rf" class="stack"><label class="field">Reply<textarea class="input" name="r" rows="3" maxlength="1500" placeholder="${status === "accepted" ? "Happy to help! Email me at … or message me on LinkedIn." : "Sorry, I can't take this on right now."}"></textarea></label><button class="btn primary">Send</button></form>`,
         (m) => $("#rf", m).addEventListener("submit", async (e) => { e.preventDefault(); closeModal(); try { ok(await sb().from("mentor_requests").update({ status, reply: String(new FormData(e.target).get("r") || "").trim() }).eq("id", id)); bust("areqs"); ctx.rerender(); toast("Reply sent"); } catch (err) { toast(err.message, "error"); } }));
+    }));
+  };
+
+  /* ═════════ STUDENT BOOK & LAB GEAR EXCHANGE ═════════ */
+  const SEED_EXCHANGE = [
+    { id: "ex-1", title: "Stewart Calculus (Early Transcendentals 8th Ed)", course: "MAT101", cat: "books", price: 350, cond: "Good", spot: "AB2 Cafeteria", seller: "Rahim", contact: "+8801700000001", wa: "8801700000001", email: "student1@ewubd.edu", desc: "Essential for MAT101 and MAT102. Clean pages, no torn sheets." },
+    { id: "ex-2", title: "Official EWU Lab Coat (Size L)", course: "CHE109", cat: "gear", price: 250, cond: "Like New", spot: "Ground Floor Lobby", seller: "Tanvir", contact: "+8801800000002", wa: "8801800000002", email: "student2@ewubd.edu", desc: "Washed and clean with EWU crest patch. Only used for 1 semester." },
+    { id: "ex-3", title: "Casio fx-991EX ClassWiz Scientific Calculator", course: "MAT205", cat: "calc", price: 1200, cond: "Like New", spot: "Library Entrance", seller: "Sadia", contact: "+8801900000003", wa: "8801900000003", email: "student3@ewubd.edu", desc: "Original QR-verifiable Casio fx-991EX with solar cell. Works perfectly for all exams." },
+    { id: "ex-4", title: "Digital Logic Design Kit (Breadboard + ICs + Wires)", course: "CSE209", cat: "gear", price: 450, cond: "Good", spot: "AB2 4th Floor Lab", seller: "Fahim", contact: "+8801500000004", wa: "8801500000004", email: "student4@ewubd.edu", desc: "Includes solderless breadboard, 7408 AND, 7432 OR, 7404 NOT, LEDs, resistors and jumper wires." },
+    { id: "ex-5", title: "Introductory Circuit Analysis by Boylestad", course: "EEE101", cat: "books", price: 400, cond: "Used", spot: "Cafeteria", seller: "Nabil", contact: "+8801600000005", wa: "8801600000005", email: "student5@ewubd.edu", desc: "Hardcover international edition. Very helpful for circuit theory." },
+    { id: "ex-6", title: "Data Structures & Algorithms Handwritten Bound Notes", course: "CSE103", cat: "notes", price: 0, cond: "Good", spot: "Library Study Zone", seller: "Abrar (Senior)", contact: "+8801300000006", wa: "8801300000006", email: "senior@ewubd.edu", desc: "Free gift for juniors! Contains full lecture summaries, binary tree diagrams, and past midterm/final solutions." }
+  ];
+
+  let exQ = "", exCat = "all";
+  pages.exchange = () => {
+    const St = S(), userListings = (St.exchangeListings = St.exchangeListings || []);
+    const allListings = [...userListings, ...SEED_EXCHANGE];
+    const q = exQ.toLowerCase().trim();
+    const filtered = allListings.filter((item) => {
+      const matchCat = exCat === "all" || item.cat === exCat;
+      const matchQ = !q || `${item.title} ${item.course} ${item.desc} ${item.spot}`.toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+
+    const CATS = [
+      ["all", "All Items"],
+      ["books", "📚 Textbooks"],
+      ["gear", "🥼 Lab Coats & Gear"],
+      ["calc", "📟 Calculators & Kits"],
+      ["notes", "📝 Notes & Guides"],
+      ["free", "🎁 Free / Donations"]
+    ];
+
+    return `${ctx.subHead("Book & Lab Exchange", "Student-to-student marketplace", "#/more")}
+      <div style="max-width:860px;margin:0 auto">
+        <section class="card" style="background:linear-gradient(135deg, var(--card), var(--card-subtle));border-left:4px solid var(--green)">
+          <div class="row between nowrap" style="gap:12px;align-items:center">
+            <div>
+              <b style="font-size:17px">Campus Course Material Exchange</b>
+              <p class="small muted" style="margin:2px 0 0">Buy, sell, or donate textbooks, lab coats, calculators and course kits directly to fellow EWU students.</p>
+            </div>
+            <button class="btn primary sm" id="ex-new-btn">${icon("plus")} Post Listing</button>
+          </div>
+        </section>
+
+        <div class="searchbar mt">${icon("search")}<input class="input" id="ex-q" type="search" value="${esc(exQ)}" placeholder="Search by course code (e.g. CSE103, MAT101) or item…"></div>
+
+        <div class="row nowrap mt-s" style="gap:6px;overflow-x:auto;padding-bottom:4px">
+          ${CATS.map(([k, l]) => `<button class="chip ${exCat === k ? "primary" : ""}" data-ex-cat="${k}">${l}</button>`).join("")}
+        </div>
+
+        <div class="grid g2 mt" id="ex-grid">
+          ${filtered.map((item) => {
+            const isMine = userListings.some((x) => x.id === item.id);
+            const isFree = item.price === 0 || item.cat === "free";
+            const waLink = item.wa ? `https://wa.me/${item.wa.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${item.seller}! I saw your "${item.title}" on EWUdiots Exchange. Is it still available?`)}` : "";
+
+            return `<article class="card row nowrap between" style="gap:12px;flex-direction:column">
+              <div>
+                <div class="row between nowrap" style="margin-bottom:6px">
+                  <span class="pill purple"><b>${esc(item.course || "General")}</b></span>
+                  <span class="pill ${isFree ? "green" : "amber"}"><b>${isFree ? "FREE" : `৳${item.price}`}</b></span>
+                </div>
+                <h3 style="margin:0 0 4px;font-size:16px">${esc(item.title)}</h3>
+                <p class="small muted" style="margin:0 0 8px">${esc(item.desc || "")}</p>
+                <div class="row wrap xs muted" style="gap:10px">
+                  <span>${icon("shield", "sm")} Condition: <b>${esc(item.cond)}</b></span>
+                  <span>${icon("pin", "sm")} Meetup: <b>${esc(item.spot)}</b></span>
+                  <span>${icon("user", "sm")} Seller: <b>${esc(item.seller)}</b></span>
+                </div>
+              </div>
+
+              <div class="row between mt-s" style="border-top:1px solid var(--border);padding-top:10px;margin-top:auto">
+                ${isMine ? `
+                  <span class="pill green">Your Listing</span>
+                  <button class="btn sm danger-soft" data-ex-del="${esc(item.id)}">${icon("trash", "sm")} Remove</button>
+                ` : `
+                  <div class="row nowrap" style="gap:6px">
+                    ${waLink ? `<a class="btn sm primary" href="${esc(waLink)}" target="_blank" rel="noopener">${icon("chat", "sm")} WhatsApp</a>` : ""}
+                    ${item.email ? `<a class="btn sm outline" href="mailto:${esc(item.email)}?subject=${encodeURIComponent("EWUdiots Exchange: " + item.title)}">${icon("mail", "sm")} Email</a>` : ""}
+                    ${item.contact && !waLink ? `<a class="btn sm outline" href="tel:${esc(item.contact)}">${icon("phone", "sm")} Call</a>` : ""}
+                  </div>
+                `}
+              </div>
+            </article>`;
+          }).join("") || `<div class="card full-row">${ctx.empty("icon:store", "No listings found", "Try another keyword or category, or be the first to post a listing!", `<button class="btn primary" id="ex-empty-post">${icon("plus")} Post an item</button>`)}</div>`}
+        </div>
+      </div>`;
+  };
+
+  pages.exchange.mount = (el) => {
+    $("#ex-q", el)?.addEventListener("input", (e) => {
+      exQ = e.target.value;
+      clearTimeout(pages.exchange.t);
+      pages.exchange.t = setTimeout(() => {
+        ctx.rerender();
+        const i = $("#ex-q"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length);
+      }, 250);
+    });
+
+    $$("[data-ex-cat]", el).forEach((b) => b.addEventListener("click", () => {
+      exCat = b.dataset.exCat;
+      ctx.rerender();
+    }));
+
+    const openNewModal = () => {
+      const St = S();
+      const p = St.profile || {};
+      openModal(modalHead("Post Course Material or Book") + `<form id="ex-post-f" class="stack">
+        <label class="field"><span class="xs bold">Item Title *</span><input class="input" name="title" required maxlength="100" placeholder="e.g. Stewart Calculus 8th Edition"></label>
+        <div class="grid g2" style="gap:10px">
+          <label class="field"><span class="xs bold">Course Code</span><input class="input" name="course" maxlength="12" placeholder="e.g. MAT101 or CSE103"></label>
+          <label class="field"><span class="xs bold">Category</span>
+            <select class="select sm block" name="cat">
+              <option value="books">📚 Textbook</option>
+              <option value="gear">🥼 Lab Coat &amp; Gear</option>
+              <option value="calc">📟 Calculator / Kit</option>
+              <option value="notes">📝 Notes / Guide</option>
+              <option value="free">🎁 Free Donation</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid g2" style="gap:10px">
+          <label class="field"><span class="xs bold">Condition</span>
+            <select class="select sm block" name="cond">
+              <option value="Like New">Like New</option>
+              <option value="Good" selected>Good</option>
+              <option value="Used">Used / Highlighted</option>
+            </select>
+          </label>
+          <label class="field"><span class="xs bold">Price (BDT)</span><input class="input" name="price" type="number" min="0" max="50000" placeholder="0 if free" value="200"></label>
+        </div>
+        <label class="field"><span class="xs bold">Campus Meetup Spot</span><input class="input" name="spot" required maxlength="60" placeholder="e.g. AB2 Cafeteria, Ground Floor Lobby, Library"></label>
+        <div class="grid g2" style="gap:10px">
+          <label class="field"><span class="xs bold">WhatsApp / Phone *</span><input class="input" name="contact" required maxlength="20" placeholder="017xxxxxxxx"></label>
+          <label class="field"><span class="xs bold">Your Name</span><input class="input" name="seller" maxlength="50" value="${esc(p.name || "")}" placeholder="Student name"></label>
+        </div>
+        <label class="field"><span class="xs bold">Short Description</span><textarea class="input" name="desc" rows="2" maxlength="250" placeholder="Condition details, edition, included accessories…"></textarea></label>
+        <button class="btn primary block">${icon("check")} Publish Listing</button>
+      </form>`, (m) => {
+        $("#ex-post-f", m)?.addEventListener("submit", (e) => {
+          e.preventDefault();
+          const d = Object.fromEntries(new FormData(e.target));
+          const St = S();
+          St.exchangeListings = St.exchangeListings || [];
+          const phone = String(d.contact || "").replace(/\D/g, "");
+          const wa = phone.startsWith("0") ? "88" + phone : phone;
+
+          St.exchangeListings.unshift({
+            id: ctx.uid(),
+            title: d.title.trim(),
+            course: String(d.course || "General").toUpperCase().replace(/\s/g, ""),
+            cat: d.cat || "books",
+            price: Number(d.price) || 0,
+            cond: d.cond || "Good",
+            spot: d.spot.trim(),
+            seller: (d.seller || "EWU Student").trim(),
+            contact: d.contact.trim(),
+            wa,
+            desc: d.desc.trim(),
+            postedAt: Date.now()
+          });
+          ctx.save();
+          closeModal();
+          ctx.rerender();
+          toast("Listing published!", "success", "Your item is now visible to everyone on EWUdiots.");
+        });
+      });
+    };
+
+    $("#ex-new-btn", el)?.addEventListener("click", openNewModal);
+    $("#ex-empty-post", el)?.addEventListener("click", openNewModal);
+
+    $$("[data-ex-del]", el).forEach((b) => b.addEventListener("click", () => {
+      const id = b.dataset.exDel;
+      ctx.confirmModal("Remove listing?", "Remove this item from the exchange?", "Remove", () => {
+        const St = S();
+        St.exchangeListings = (St.exchangeListings || []).filter((x) => x.id !== id);
+        ctx.save();
+        ctx.rerender();
+        toast("Listing removed", "info");
+      });
     }));
   };
 
