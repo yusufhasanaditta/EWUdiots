@@ -92,18 +92,37 @@ export async function replyQuick(userId, body) { need(); return ok(await sb.from
 
 /* Course groups: one chat per course section per semester. syncCourseGroups adds the student to the groups for the
    sections in their routine and removes them from this semester's groups they no longer take (dropped/withdrawn). */
-export async function syncCourseGroups(routine = [], semester = "") {
+export async function syncCourseGroups(routine = [], semester = "", profile = null) {
   if (!sb) return;
   const sem = semester || (typeof window !== "undefined" && window.__ctx?.currentSemester?.()) || "";
   if (!sem) return;
   const { data: { user } = {} } = await sb.auth.getUser();
   if (!user) return;
+
+  const prof = profile || (typeof window !== "undefined" && window.__ctx?.S?.()?.profile) || {};
+  const sName = prof.name || user.user_metadata?.full_name || "";
+  const sId = prof.id || "";
+  const sEmail = user.email || (sId ? `${sId}@std.ewubd.edu` : "");
+
   const want = [...new Map(routine.filter((r) => r.code).map((r) => [`${r.code}|${r.sec || ""}`, { code: String(r.code).toUpperCase(), section: String(r.sec || "") }])).values()];
   const keep = [];
   for (const w of want) {
     await sb.from("course_groups").upsert({ code: w.code, section: w.section, semester: sem }, { onConflict: "code,section,semester", ignoreDuplicates: true });
     const g = await sb.from("course_groups").select("id").eq("code", w.code).eq("section", w.section).eq("semester", sem).maybeSingle();
-    if (g.data) { keep.push(g.data.id); await sb.from("course_group_members").upsert({ group_id: g.data.id }, { onConflict: "group_id,user_id", ignoreDuplicates: true }); }
+    if (g.data) {
+      keep.push(g.data.id);
+      const memberPayload = {
+        group_id: g.data.id,
+        user_id: user.id,
+        student_name: sName,
+        student_email: sEmail,
+        student_id: sId
+      };
+      const res = await sb.from("course_group_members").upsert(memberPayload, { onConflict: "group_id,user_id" });
+      if (res.error) {
+        await sb.from("course_group_members").upsert({ group_id: g.data.id }, { onConflict: "group_id,user_id", ignoreDuplicates: true });
+      }
+    }
   }
   // Leave this semester's groups that are no longer in the routine (delete only removes my own rows, by RLS).
   try {
@@ -133,15 +152,32 @@ export async function courseGroup(code, section, semester) {
   }
   if (!g) return null;
 
-  const [membersRes, msgsRes] = await Promise.all([
-    sb.from("course_group_members").select("user_id, joined_at").eq("group_id", g.id).order("joined_at", { ascending: true }).limit(500),
-    sb.from("course_group_messages").select("id, user_id, body, created_at").eq("group_id", g.id).order("created_at", { ascending: true }).limit(200),
-  ]);
+  let membersRes = await sb.from("course_group_members").select("user_id, joined_at, student_name, student_email, student_id").eq("group_id", g.id).order("joined_at", { ascending: true }).limit(500);
+  if (membersRes.error) {
+    membersRes = await sb.from("course_group_members").select("user_id, joined_at").eq("group_id", g.id).order("joined_at", { ascending: true }).limit(500);
+  }
+  let msgsRes = await sb.from("course_group_messages").select("id, user_id, body, created_at, author_name, author_email").eq("group_id", g.id).order("created_at", { ascending: true }).limit(200);
+  if (msgsRes.error) {
+    msgsRes = await sb.from("course_group_messages").select("id, user_id, body, created_at").eq("group_id", g.id).order("created_at", { ascending: true }).limit(200);
+  }
   const members = membersRes.data || [];
   const messages = msgsRes.data || [];
   return { id: g.id, group: g, members: members.length, memberList: members, messages };
 }
-export async function sendCourseGroupMessage(groupId, body) { need(); return ok(await sb.from("course_group_messages").insert({ group_id: groupId, body: String(body).trim() }).select("id, user_id, body, created_at").single()); }
+export async function sendCourseGroupMessage(groupId, body, authorName = "", authorEmail = "") {
+  need();
+  const trimmed = String(body).trim();
+  const res = await sb.from("course_group_messages").insert({
+    group_id: groupId,
+    body: trimmed,
+    author_name: authorName,
+    author_email: authorEmail
+  }).select("id, user_id, body, created_at, author_name, author_email").single();
+  if (res.error) {
+    return ok(await sb.from("course_group_messages").insert({ group_id: groupId, body: trimmed }).select("id, user_id, body, created_at").single());
+  }
+  return ok(res);
+}
 
 /* Web push subscriptions for this signed-in user's devices (the server sends to them with the service key). */
 export async function savePush({ endpoint, keys, kind }) { if (!sb) return; try { await sb.from("push_subscriptions").upsert({ endpoint, keys: keys || {}, kind: kind || "web" }, { onConflict: "user_id,endpoint" }); } catch { /* best effort */ } }

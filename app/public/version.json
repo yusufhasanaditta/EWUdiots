@@ -1,13 +1,10 @@
 {
-  "version": "2.42.0",
-  "minVersion": "2.42.0",
+  "version": "2.42.1",
+  "minVersion": "2.42.1",
   "notes": [
-    "Course Groups & Classmates: View enrolled classmates roster and live group discussion per section",
-    "Course Groups Hub: Dedicated More section tile to browse all your course groups and section peers",
-    "Live Seat Vacancy Radar: 24/7 seat monitoring with instant alerts the second full sections open up",
-    "Reverse CGPA & Waiver Targeter: Calculate required GPA and grades for 100%, 50%, and 20% waiver",
-    "Book & Lab Exchange: Campus marketplace for textbooks, lab coats, calculators, and study notes",
-    "Faculty Consultation Hub: 412 faculty members across departments with office rooms and contacts"
+    "Course Groups Roster: Display real student names, emails, and student IDs for classmates",
+    "Seat Radar: Fixed radar icon display and enabled seamless course and section selection",
+    "CGPA Targeter: Smooth real-time goal slider, fine-tuning buttons, and mobile layout fixes"
   ],
   "apk": "/download/android",
   "extension": "1.8.0",

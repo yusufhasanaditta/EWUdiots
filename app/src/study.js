@@ -719,7 +719,7 @@ export function install(ctx) {
     const c = myCourses().find((x) => x.code === code) || pastCourse(code) || { code, sec: "" };
     const sem = S().routineSem || ctx.currentSemester?.() || "";
     const uid = ctx.C.user?.id;
-    await ctx.cloud.syncCourseGroups(S().routine, sem).catch(() => {});
+    await ctx.cloud.syncCourseGroups(S().routine, sem, S().profile).catch(() => {});
     const g = await ctx.cloud.courseGroup(code, c.sec, sem).catch(() => null);
     const list = $("#cg-list", el), count = $("#cg-count", el), roster = $("#cg-roster-box", el);
 
@@ -727,18 +727,30 @@ export function install(ctx) {
       if (!members || !members.length) {
         return `<div class="card tight tint-purple" style="padding:10px 14px"><p class="small muted" style="margin:0">${icon("users", "sm")} You're the first one here! Invite your classmates to join this group.</p></div>`;
       }
+      const myProfile = S().profile || {};
+      const myName = myProfile.name || ctx.C.user?.user_metadata?.full_name || "You";
+      const myEmail = ctx.C.user?.email || (myProfile.id ? `${myProfile.id}@std.ewubd.edu` : "");
+      const myId = myProfile.id || "";
+
       return `<div class="cg-roster-wrap">
         <b class="xs" style="text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Classmates Roster (${members.length})</b>
-        <div class="cg-members-grid mt-s" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(160px, 1fr));gap:8px">
+        <div class="cg-members-grid mt-s" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));gap:10px">
           ${members.map((m, idx) => {
             const isMe = m.user_id === uid;
-            const label = isMe ? "You (Student)" : `Student ${String(m.user_id || "").slice(0, 8) || (idx + 1)}`;
+            const name = isMe ? `${myName} (You)` : (m.student_name || (m.student_id ? `Student ${m.student_id}` : `Student #${idx + 1}`));
+            const studentId = isMe ? myId : (m.student_id || "");
+            const email = isMe ? myEmail : (m.student_email || (studentId ? `${studentId}@std.ewubd.edu` : ""));
             const joinedText = m.joined_at ? `Joined ${timeAgo(m.joined_at)}` : "Enrolled";
-            return `<div class="cg-member-chip ${isMe ? "me" : ""}" style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--card-subtle, rgba(139,92,246,0.06));border-radius:8px;border:1px solid ${isMe ? "var(--primary)" : "var(--border)"}">
-              <span class="avatar sm ${isMe ? "purple" : "neutral"}">${isMe ? icon("user", "sm") : icon("cap", "sm")}</span>
+            const initials = (name || "EWU").split(/\s+/).filter((w) => w && !/^(md|dr|mr|ms)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "ST";
+
+            return `<div class="cg-member-chip ${isMe ? "me" : ""}" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card-subtle, rgba(139,92,246,0.06));border-radius:10px;border:1px solid ${isMe ? "var(--primary)" : "var(--border)"}">
+              <span class="avatar sm ${isMe ? "purple" : "neutral"}" style="font-size:12px;font-weight:700">${esc(initials)}</span>
               <div class="min0" style="flex:1">
-                <b class="ellipsis xs" style="display:block">${esc(label)}</b>
-                <span class="xxs muted" style="font-size:11px">${esc(joinedText)}</span>
+                <div class="row nowrap between" style="gap:4px">
+                  <b class="ellipsis xs" style="color:var(--text);font-weight:600" title="${esc(name)}">${esc(name)}</b>
+                  ${studentId ? `<span class="xxs muted" style="font-size:10px;white-space:nowrap">${esc(studentId)}</span>` : ""}
+                </div>
+                ${email ? `<a class="ellipsis xxs" href="mailto:${esc(email)}" style="display:inline-flex;align-items:center;gap:4px;color:var(--primary);text-decoration:none;margin-top:2px" title="Email ${esc(email)}">${icon("mail", "xs")}${esc(email)}</a>` : `<span class="xxs muted" style="font-size:11px">${esc(joinedText)}</span>`}
               </div>
             </div>`;
           }).join("")}
@@ -758,7 +770,11 @@ export function install(ctx) {
     if (count) count.textContent = `${memberCount} member${memberCount === 1 ? "" : "s"}`;
     if (roster) roster.innerHTML = renderRoster(members);
 
-    const render = (msgs) => msgs.length ? msgs.map((m) => `<div class="msg-reply ${m.user_id === uid ? "mine" : "staff"}"><b class="xs">${m.user_id === uid ? "You" : "Classmate"}</b><p>${esc(m.body)}</p></div>`).join("") : `<p class="xs muted">No messages yet. Say hi to your class.</p>`;
+    const render = (msgs) => msgs.length ? msgs.map((m) => {
+      const isMine = m.user_id === uid;
+      const authorLabel = isMine ? "You" : (m.author_name || "Classmate");
+      return `<div class="msg-reply ${isMine ? "mine" : "staff"}"><b class="xs">${esc(authorLabel)}</b><p>${esc(m.body)}</p></div>`;
+    }).join("") : `<p class="xs muted">No messages yet. Say hi to your class.</p>`;
     if (list) { list.innerHTML = render(g.messages || []); list.scrollTop = list.scrollHeight; }
 
     $("#cg-invite", el)?.addEventListener("click", async () => {
@@ -780,7 +796,10 @@ export function install(ctx) {
       e.preventDefault(); const t = $("#cg-text", el), body = t.value.trim(); if (!body) return;
       const btn = e.target.querySelector("button[type=submit]") || e.target.querySelector("button"); ctx.busy(btn, true, "Sending…");
       try {
-        const row = await ctx.cloud.sendCourseGroupMessage(g.id, body);
+        const myProfile = S().profile || {};
+        const authorName = myProfile.name || ctx.C.user?.user_metadata?.full_name || "EWU Student";
+        const authorEmail = ctx.C.user?.email || (myProfile.id ? `${myProfile.id}@std.ewubd.edu` : "");
+        const row = await ctx.cloud.sendCourseGroupMessage(g.id, body, authorName, authorEmail);
         t.value = ""; ctx.busy(btn, false);
         g.messages.push(row);
         list.innerHTML = render(g.messages);

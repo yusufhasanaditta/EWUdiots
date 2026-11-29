@@ -132,8 +132,16 @@ export const IC = {
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
   refund: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v10M14.5 9H11a1.8 1.8 0 0 0 0 3.5h2a1.8 1.8 0 0 1 0 3.5H9"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
-  video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/>'
+  video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><path d="M12 12l6 -6"/>'
 };
+
+if (!PH.radar) {
+  PH.radar = [
+    '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm0-144a56,56,0,0,0-56,56,8,8,0,0,0,16,0,40,40,0,0,1,40-40,8,8,0,0,0,0-16Zm0,48a8,8,0,0,0-8,8,8,8,0,0,0,16,0A8,8,0,0,0,128,120Zm79.19-2.73-73.6,73.6a8,8,0,0,1-11.32-11.32l73.6-73.6a8,8,0,0,1,11.32,11.32Z"/>',
+    '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm0-144a56,56,0,0,0-56,56,8,8,0,0,0,16,0,40,40,0,0,1,40-40,8,8,0,0,0,0-16Zm0,48a8,8,0,0,0-8,8,8,8,0,0,0,16,0A8,8,0,0,0,128,120Zm79.19-2.73-73.6,73.6a8,8,0,0,1-11.32-11.32l73.6-73.6a8,8,0,0,1,11.32,11.32Z"/>'
+  ];
+}
 /* Phosphor Icons (MIT): a line shape and a solid shape per icon. CSS shows the line one by default and the solid one
    inside coloured tiles (.itile, .solid), as on the design boards. Icons without a Phosphor match keep the line drawing above. */
 export const icon = (n, cls = "") => (PH[n]

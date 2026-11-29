@@ -866,6 +866,7 @@ export function install(ctx) {
 
   /* ═════════════ LIVE SEAT VACANCY RADAR ═════════════ */
   pages.seatradar = () => {
+    ctx.plannerSem().then((sem) => ctx.loadOffered(sem));
     const St = S(), radar = (St.seatRadar = St.seatRadar || []);
     const O = ctx.offered();
     const offeredCodes = Object.keys(O).sort();
@@ -899,7 +900,7 @@ export function install(ctx) {
               <label class="field">
                 <span class="xs bold">Course</span>
                 <select class="select sm block" id="radar-course" required>
-                  <option value="">Select course…</option>
+                  <option value="">${offeredCodes.length ? "Select course…" : "Loading courses from portal…"}</option>
                   ${offeredCodes.map((c) => `<option value="${esc(c)}">${esc(c)} - ${esc(O[c]?.title || "")}</option>`).join("")}
                 </select>
               </label>
@@ -954,39 +955,64 @@ export function install(ctx) {
 
   pages.seatradar.mount = (el) => {
     const St = S();
-    const O = ctx.offered();
     const cSelect = $("#radar-course", el);
     const sSelect = $("#radar-sec", el);
     const submitBtn = $("#radar-submit-btn", el);
 
+    const populateCourses = () => {
+      if (!cSelect) return false;
+      const curO = ctx.offered();
+      const codes = Object.keys(curO).sort();
+      if (!codes.length) return false;
+      const curVal = cSelect.value;
+      cSelect.innerHTML = `<option value="">Select course…</option>` +
+        codes.map((c) => `<option value="${esc(c)}">${esc(c)} - ${esc(curO[c]?.title || "")}</option>`).join("");
+      if (curVal && curO[curVal]) {
+        cSelect.value = curVal;
+      }
+      return true;
+    };
+
+    if (!Object.keys(ctx.offered()).length) {
+      ctx.plannerSem().then((sem) => ctx.loadOffered(sem)).then(() => {
+        populateCourses();
+      }).catch(() => {});
+    }
+
     cSelect?.addEventListener("change", () => {
-      const c = cSelect.value;
-      if (!c || !O[c]) {
+      const c = (cSelect.value || "").trim().toUpperCase();
+      const curO = ctx.offered();
+      if (!c) {
         sSelect.innerHTML = `<option value="">Select a course first</option>`;
         sSelect.disabled = true;
         submitBtn.disabled = true;
         return;
       }
-      const sections = O[c].sections || [];
-      sSelect.innerHTML = sections.map((s) => {
-        const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
-        return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity} seats)</option>`;
-      }).join("");
+      const sections = curO[c]?.sections || [];
+      if (sections.length) {
+        sSelect.innerHTML = sections.map((s) => {
+          const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
+          return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity || 35} seats)</option>`;
+        }).join("");
+      } else {
+        sSelect.innerHTML = Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}">Section ${i + 1}</option>`).join("");
+      }
       sSelect.disabled = false;
       submitBtn.disabled = false;
     });
 
     $("#radar-add-form", el)?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const code = cSelect.value;
-      const sec = sSelect.value;
+      const code = (cSelect.value || "").trim().toUpperCase();
+      const sec = (sSelect.value || "").trim();
       if (!code || !sec) return;
       St.seatRadar = St.seatRadar || [];
       if (St.seatRadar.some((x) => x.code === code && String(x.sec) === String(sec))) {
         toast("Already watching", "info", `${code} Section ${sec} is already in your radar watchlist.`);
         return;
       }
-      const course = O[code];
+      const curO = ctx.offered();
+      const course = curO[code];
       const secObj = course?.sections?.find((s) => String(s.sec) === String(sec));
       const seatsLeft = secObj ? Math.max(0, (secObj.capacity || 0) - (secObj.consumed || secObj.enrolled || 0)) : 0;
       St.seatRadar.push({
@@ -1134,18 +1160,20 @@ export function install(ctx) {
         <section class="card mt">
           <div class="card-h">
             <h2>Select Goal CGPA</h2>
-            <span class="pill purple">Target: ${target.toFixed(2)}</span>
+            <span class="pill purple" id="tg-target-pill">Target: ${target.toFixed(2)}</span>
           </div>
-          <div class="row nowrap mt-s" style="gap:6px;overflow-x:auto;padding-bottom:4px">
+          <div class="row wrap mt-s" style="gap:6px">
             <button class="chip ${target === 3.90 ? "primary" : ""}" data-set-target="3.90">🏆 100% Waiver (3.90)</button>
             <button class="chip ${target === 3.75 ? "primary" : ""}" data-set-target="3.75">🥇 50% Waiver (3.75)</button>
             <button class="chip ${target === 3.50 ? "primary" : ""}" data-set-target="3.50">🥈 20% Waiver (3.50)</button>
             <button class="chip ${target === 3.80 ? "primary" : ""}" data-set-target="3.80">🎯 3.80</button>
             <button class="chip ${target === 3.65 ? "primary" : ""}" data-set-target="3.65">🎯 3.65</button>
           </div>
-          <div class="row nowrap mt" style="gap:12px;align-items:center">
+          <div class="row nowrap mt" style="gap:8px;align-items:center">
+            <button class="btn sm icon-only ghost" id="tg-step-down" title="Decrease target" aria-label="Decrease target">${icon("minus")}</button>
             <input type="range" class="grow" id="tg-slider" min="2.50" max="4.00" step="0.05" value="${target}">
-            <b class="num" style="font-size:18px;min-width:44px">${target.toFixed(2)}</b>
+            <button class="btn sm icon-only ghost" id="tg-step-up" title="Increase target" aria-label="Increase target">${icon("plus")}</button>
+            <b class="num" id="tg-target-val" style="font-size:18px;min-width:44px;text-align:right">${target.toFixed(2)}</b>
           </div>
         </section>
 
@@ -1154,7 +1182,7 @@ export function install(ctx) {
             <h2>Upcoming Semester Load</h2>
             <span class="pill">${upcomingCredits} credits (${nCourses} courses)</span>
           </div>
-          <div class="row nowrap mt-s" style="gap:6px">
+          <div class="row wrap mt-s" style="gap:6px">
             ${[9, 12, 13, 14, 15, 18].map((cr) => `<button class="chip ${upcomingCredits === cr ? "primary" : ""}" data-set-credits="${cr}">${cr} Credits</button>`).join("")}
           </div>
 
@@ -1175,14 +1203,14 @@ export function install(ctx) {
             </div>` : ""}
         </section>
 
-        <section class="card mt" style="border-left:4px solid var(--${statusTone});background:linear-gradient(135deg, var(--card), var(--card-subtle))">
+        <section class="card mt" id="tg-status-card" style="border-left:4px solid var(--${statusTone});background:linear-gradient(135deg, var(--card), var(--card-subtle))">
           <span class="xs muted" style="text-transform:uppercase;letter-spacing:.05em">Target Requirement</span>
           <div class="row between nowrap mt-xs" style="align-items:baseline">
             <h2 style="font-size:24px;margin:0">Required Semester GPA:</h2>
-            <b class="num" style="font-size:36px;color:var(--${statusTone})">${reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!"}</b>
+            <b class="num" id="tg-req-gpa" style="font-size:36px;color:var(--${statusTone})">${reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!"}</b>
           </div>
-          <div class="pill ${statusTone} mt-s" style="display:inline-flex"><b>${statusLabel}</b></div>
-          <p class="small mt-s" style="margin-bottom:0">${statusDesc}</p>
+          <div class="pill ${statusTone} mt-s" id="tg-status-badge" style="display:inline-flex"><b>${statusLabel}</b></div>
+          <p class="small mt-s" id="tg-status-desc" style="margin-bottom:0">${statusDesc}</p>
         </section>
 
         ${combinations.length ? `
@@ -1199,26 +1227,103 @@ export function install(ctx) {
             </div>`).join("")}
           </div>` : ""}
 
-        <div class="row mt-l">
-          <a class="btn primary lg grow" href="#/focus">${icon("target")} Start Study Session for Target</a>
-          <a class="btn outline lg grow" href="#/scholarship">${icon("trophy")} View EWU Scholarship Rules</a>
+        <div class="stack mt-l" style="gap:10px">
+          <div class="grid g2" style="gap:10px">
+            <a class="btn primary lg" style="text-align:center" href="#/focus">${icon("target")} Start Study Session</a>
+            <a class="btn outline lg" style="text-align:center" href="#/scholarship">${icon("trophy")} View Scholarship Rules</a>
+          </div>
         </div>
       </div>`;
   };
 
   pages.targeter.mount = (el) => {
     const St = S();
+    const cg = ctx.cgpaOf(St.grades || []);
+    const curEarned = cg.earned || 0;
+    const curPoints = cg.points || 0;
+    const slider = $("#tg-slider", el);
+
+    const calcStatus = (newTarget) => {
+      const upcomingCredits = St.targeterCredits || 12;
+      const retakeCandidates = (St.grades || []).filter((g) => g.g && ["C", "C-", "D+", "D", "F"].includes(g.g));
+      const selectedRetakes = St.targeterRetakes || [];
+      const oldRetakePoints = retakeCandidates.filter((r) => selectedRetakes.includes(r.code)).reduce((a, r) => a + ((r.cr || 3) * (ctx.gradePoint(r.g) || 0)), 0);
+      const newTotalCredits = curEarned + upcomingCredits;
+      const targetTotalPoints = newTotalCredits * newTarget;
+      const currentAdjustedPoints = curPoints - oldRetakePoints;
+      const pointsNeeded = targetTotalPoints - currentAdjustedPoints;
+      const reqGpa = pointsNeeded / upcomingCredits;
+
+      let statusTone = "green", statusLabel = "Highly Achievable", statusDesc = "Your target is comfortably within reach with consistent coursework.";
+      if (reqGpa > 4.00) {
+        statusTone = "red";
+        statusLabel = "Mathematically Impossible in 1 Semester";
+        const semsNeeded = Math.ceil(pointsNeeded / (upcomingCredits * 3.9));
+        statusDesc = `Even a perfect 4.00 semester gives ${((curPoints - oldRetakePoints + upcomingCredits * 4.0) / newTotalCredits).toFixed(2)} CGPA. You will need approximately ${semsNeeded} semesters or retaking low grades to hit ${newTarget.toFixed(2)}.`;
+      } else if (reqGpa > 3.85) {
+        statusTone = "amber";
+        statusLabel = "Requires Near-Perfect Grades (Mostly A)";
+        statusDesc = "You need top tier performance (A / A-) across all courses next semester.";
+      } else if (reqGpa > 3.50) {
+        statusTone = "purple";
+        statusLabel = "Challenging but Realistic";
+        statusDesc = "Aim for a mix of A and A- grades with active study habits.";
+      }
+      return { reqGpa, statusTone, statusLabel, statusDesc };
+    };
+
+    const updateTargetUI = (newTarget, persist = false) => {
+      newTarget = Math.min(4.00, Math.max(2.50, Math.round(newTarget * 100) / 100));
+      St.targeterTarget = newTarget;
+
+      const valEl = $("#tg-target-val", el);
+      if (valEl) valEl.textContent = newTarget.toFixed(2);
+      const pillEl = $("#tg-target-pill", el);
+      if (pillEl) pillEl.textContent = `Target: ${newTarget.toFixed(2)}`;
+      if (slider && Math.abs(Number(slider.value) - newTarget) > 0.001) slider.value = String(newTarget);
+
+      $$("[data-set-target]", el).forEach((b) => {
+        b.classList.toggle("primary", Math.abs(Number(b.dataset.setTarget) - newTarget) < 0.01);
+      });
+
+      const { reqGpa, statusTone, statusLabel, statusDesc } = calcStatus(newTarget);
+      const reqGpaEl = $("#tg-req-gpa", el);
+      if (reqGpaEl) {
+        reqGpaEl.textContent = reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!";
+        reqGpaEl.style.color = `var(--${statusTone})`;
+      }
+      const badgeEl = $("#tg-status-badge", el);
+      if (badgeEl) {
+        badgeEl.className = `pill ${statusTone} mt-s`;
+        badgeEl.innerHTML = `<b>${statusLabel}</b>`;
+      }
+      const descEl = $("#tg-status-desc", el);
+      if (descEl) descEl.textContent = statusDesc;
+      const cardEl = $("#tg-status-card", el);
+      if (cardEl) cardEl.style.borderLeft = `4px solid var(--${statusTone})`;
+
+      if (persist) ctx.save();
+    };
+
     $$("[data-set-target]", el).forEach((b) => b.addEventListener("click", () => {
-      St.targeterTarget = Number(b.dataset.setTarget);
-      ctx.save();
-      ctx.rerender();
+      updateTargetUI(Number(b.dataset.setTarget), true);
     }));
 
-    const slider = $("#tg-slider", el);
     slider?.addEventListener("input", (e) => {
-      St.targeterTarget = Number(e.target.value);
+      updateTargetUI(Number(e.target.value), false);
+    });
+    slider?.addEventListener("change", () => {
       ctx.save();
-      ctx.rerender();
+    });
+
+    $("#tg-step-down", el)?.addEventListener("click", () => {
+      const cur = Number(slider?.value || St.targeterTarget || 3.50);
+      updateTargetUI(cur - 0.05, true);
+    });
+
+    $("#tg-step-up", el)?.addEventListener("click", () => {
+      const cur = Number(slider?.value || St.targeterTarget || 3.50);
+      updateTargetUI(cur + 0.05, true);
     });
 
     $$("[data-set-credits]", el).forEach((b) => b.addEventListener("click", () => {

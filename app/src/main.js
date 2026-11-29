@@ -144,7 +144,7 @@ function loadOffered(sem) {
     catalog[sem] = { updated: list.updated, live: Boolean(useLive), courses: list.courses,
       planner: toPlanner(list.courses, (code) => courseInfo(code).title, (c) => courseInfo(c.code).cr || c.cr) };
     facCache = null; watchPlanned(sem);
-    if (["planner", "plan", "combos", "home", "faculty"].includes(currentRoute)) rerender();
+    if (["planner", "plan", "combos", "home", "faculty", "seatradar"].includes(currentRoute)) rerender();
     return catalog[sem];
   })());
 }
