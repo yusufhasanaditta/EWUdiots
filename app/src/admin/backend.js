@@ -32,7 +32,7 @@ export function supabaseBackend(user) {
     async removeFile(path) { ok(await sb.storage.from("media").remove([path])); ok(await sb.from("media_items").delete().eq("path", path)); },
     // Student ID card photos (private bucket; admins with users.manage may read them for 10 minutes).
     // A reported study file, removed for good: its row and the stored file (vault bucket).
-    async purgeResource(id) { const r = ok(await sb.from("resources").delete().eq("id", id).select("file_path")); const p = r?.[0]?.file_path; if (p) await sb.storage.from("vault").remove([p]).catch(() => {}); },
+    async purgeResource(id) { const r = ok(await sb.from("resources").delete().eq("id", id).select("file_path")); const p = r?.[0]?.file_path; if (p) await sb.storage.from("vault").remove([p]).catch(() => { }); },
     async cardUrl(uid, side) { return ok(await sb.storage.from("idcards").createSignedUrl(`${uid}/${side}.jpg`, 600)).signedUrl; },
     // Scheduled jobs run on the server (api/cron.js), which checks the jobs.run permission with this session's token.
     async runJob(job) {
@@ -73,22 +73,22 @@ function seed() {
       { id: "news:sample-1", kind: "news", title: "EWU students win a national programming contest", url: "https://www.ewubd.edu/news", date: ago(1).slice(0, 10), image: "", excerpt: "A sample automatic news item.", tag: "Achievement", category: "", source: "auto", hidden: false, pinned: false, title_override: "", tag_override: "", pdf: "", fetched_at: now(), updated_at: now() },
       { id: "notice:sample-1", kind: "notice", title: "Sample notice: class schedule for the next semester", url: "https://www.ewubd.edu/notice-board", date: ago(2).slice(0, 10), image: "", excerpt: "", tag: "", category: "Exams", source: "auto", hidden: false, pinned: false, title_override: "", tag_override: "", pdf: "", fetched_at: now(), updated_at: now() }],
     events: [{ id: "ev-demo-1", title: "Programming Club recruitment (sample)", kind: "club_recruitment", starts_at: new Date(Date.now() + 3 * 864e5).toISOString(), ends_at: null, all_day: true, venue: "Room 630", organizer: "Computer Programming Club", description: "A sample suggestion waiting for approval.", link: "", image: "", status: "pending", review_note: "", source: "user", pinned: false, author_name: "Sample Student", created_at: ago(0.1) },
-      { id: "ev-demo-2", title: "Spring concert (sample)", kind: "concert", starts_at: new Date(Date.now() + 9 * 864e5).toISOString(), ends_at: null, all_day: false, venue: "Manzur Elahi Auditorium", organizer: "Club for Performing Arts", description: "", link: "", image: "", status: "approved", review_note: "", source: "admin", pinned: true, author_name: "EWUdiots team", created_at: ago(1) }],
+    { id: "ev-demo-2", title: "Spring concert (sample)", kind: "concert", starts_at: new Date(Date.now() + 9 * 864e5).toISOString(), ends_at: null, all_day: false, venue: "Manzur Elahi Auditorium", organizer: "Club for Performing Arts", description: "", link: "", image: "", status: "approved", review_note: "", source: "admin", pinned: true, author_name: "EWUdiots team", created_at: ago(1) }],
     newsletter_issues: [{ url: "https://www.ewubd.edu/storage/app/uploads/public/sample.pdf", title: "Newsletter Summer 2026 (sample)", image: "", date: ago(5).slice(0, 10), status: "new", found_at: ago(1) }],
     role_permissions: [{ role: "admin", perms: ["posts.write", "messages.send", "site.edit", "features.edit", "media.write", "news.edit", "alumni.review", "faculty.edit", "rooms.edit", "reports.handle", "feedback.handle", "users.view", "users.manage", "security.view", "analytics.view", "jobs.run", "blog.moderate", "events.review"] },
-      { role: "editor", perms: ["posts.write", "messages.send", "site.edit", "media.write", "news.edit", "alumni.review", "faculty.edit", "rooms.edit", "analytics.view", "blog.moderate", "events.review"] }, { role: "moderator", perms: ["reports.handle", "feedback.handle", "alumni.review", "users.view", "blog.moderate", "events.review"] }],
+    { role: "editor", perms: ["posts.write", "messages.send", "site.edit", "media.write", "news.edit", "alumni.review", "faculty.edit", "rooms.edit", "analytics.view", "blog.moderate", "events.review"] }, { role: "moderator", perms: ["reports.handle", "feedback.handle", "alumni.review", "users.view", "blog.moderate", "events.review"] }],
     job_runs: [{ id: id++, job: "news", ok: true, detail: "12 news items", ms: 820, trigger: "schedule", started_at: ago(0.4) }],
     user_messages: [{ id: id++, user_id: null, title: "Welcome to EWUdiots", body: "Tell us what you'd like next from Help → Send feedback.", link: "", created_at: ago(3) }],
     feedback: [{ id: id++, user_id: "u2", email: "2024-1-60-002@std.ewubd.edu", kind: "idea", body: "Please add a bus schedule for the university shuttle.", status: "new", app_version: "2.5.0", created_at: ago(0.3) },
-      { id: id++, user_id: "u3", email: "alumni.sample@gmail.com", kind: "bug", body: "The alumni filter by country resets when I go back.", status: "read", app_version: "2.4.0", created_at: ago(2) }],
+    { id: id++, user_id: "u3", email: "alumni.sample@gmail.com", kind: "bug", body: "The alumni filter by country resets when I go back.", status: "read", app_version: "2.4.0", created_at: ago(2) }],
     users: [["u1", "2024-1-60-001@std.ewubd.edu", "student", "Sample Student", 0.1], ["u2", "2024-1-60-002@std.ewubd.edu", "student", "Another Student", 1], ["u3", "alumni.sample@gmail.com", "alumni", "Sample Alumni", 4], ["u4", "faculty.sample@gmail.com", "faculty", "Sample Faculty", 8]]
       .map(([uid, email, role, name, d]) => ({ id: uid, email, role, name, created_at: ago(d + 2), last_sign_in_at: ago(d), confirmed: true, suspended: false })),
     // Help desk: three made-up conversations (open, waiting on the student, resolved).
     support_tickets: [{ id: 2501, user_id: "u2", name: "Sample Student", email: "2024-1-60-002@std.ewubd.edu", category: "account", kind: "problem", priority: "high", subject: "Grades did not sync after the new semester", body: "I finished three courses but My Courses shows only one.", status: "open", assigned_to: null, created_at: ago(0.2), updated_at: ago(0.2) },
-      { id: 2502, user_id: "u3", name: "Sample Member", email: "2023-2-60-010@std.ewubd.edu", category: "events", kind: "question", priority: "medium", subject: "How do I get a certificate for Tech Talk?", body: "I attended but I cannot find my certificate.", status: "pending", assigned_to: "demo-owner", created_at: ago(1.5), updated_at: ago(1.1) },
-      { id: 2503, user_id: "u4", name: "Sample Club Lead", email: "2022-1-60-020@std.ewubd.edu", category: "feature", kind: "feature", priority: "low", subject: "Add a budget chart for clubs", body: "It would help us plan events.", status: "resolved", assigned_to: "demo-owner", created_at: ago(4), updated_at: ago(3) }],
+    { id: 2502, user_id: "u3", name: "Sample Member", email: "2023-2-60-010@std.ewubd.edu", category: "events", kind: "question", priority: "medium", subject: "How do I get a certificate for Tech Talk?", body: "I attended but I cannot find my certificate.", status: "pending", assigned_to: "demo-owner", created_at: ago(1.5), updated_at: ago(1.1) },
+    { id: 2503, user_id: "u4", name: "Sample Club Lead", email: "2022-1-60-020@std.ewubd.edu", category: "feature", kind: "feature", priority: "low", subject: "Add a budget chart for clubs", body: "It would help us plan events.", status: "resolved", assigned_to: "demo-owner", created_at: ago(4), updated_at: ago(3) }],
     support_messages: [{ id: 9001, ticket_id: 2502, user_id: "demo-owner", from_staff: true, name: "Support Team", body: "Certificates appear in Club → Me → Certificates once the club publishes them.", created_at: ago(1.1) },
-      { id: 9002, ticket_id: 2503, user_id: "demo-owner", from_staff: true, name: "Support Team", body: "Done: Club Finance now has a budget burn-down chart.", created_at: ago(3.5) }],
+    { id: 9002, ticket_id: 2503, user_id: "demo-owner", from_staff: true, name: "Support Team", body: "Done: Club Finance now has a budget burn-down chart.", created_at: ago(3.5) }],
     _id: id
   };
 }
@@ -113,7 +113,6 @@ export function demoBackend() {
     async upsert(table, row) { const k = KEYS[table] || "id", i = db[table].findIndex((r) => r[k] === row[k]); if (i >= 0) { rev(table, db[table][i]); Object.assign(db[table][i], row); } else db[table].push({ created_at: now(), ...row }); persist(); return [structuredClone(row)]; },
     async remove(table, m) { db[table].filter((r) => match(r, m)).forEach((r) => rev(table, r)); db[table] = db[table].filter((r) => !match(r, m)); persist(); },
     async log(action, target = "") { db.admin_log.push({ id: db._id++, email: "you@demo", action, target, created_at: now() }); persist(); },
-    async pushMessage() { /* no-op in the demo sandbox */ },
     async rpc(fn, args = {}) {
       if (fn === "admin_users") return structuredClone(db.users.filter((u) => !args.q || (u.email + u.name).toLowerCase().includes(args.q.toLowerCase())));
       if (fn === "admin_set_suspended") { const u = db.users.find((x) => x.id === args.uid); if (u) u.suspended = args.suspend; persist(); return null; }
@@ -122,26 +121,32 @@ export function demoBackend() {
       if (fn === "admin_auth_events") return db.users.flatMap((u, i) => [{ at: u.last_sign_in_at, action: "login", email: u.email, ip: `103.${120 + i}.x.x` }, { at: u.created_at, action: "user_signedup", email: u.email, ip: `103.${120 + i}.x.x` }]).sort((a, b) => (a.at < b.at ? 1 : -1));
       if (fn === "admin_stats") {
         const days = args.days || 30;
-        return { users: db.users.length, students: 2, alumni: 1, faculty: 1, suspended: db.users.filter((u) => u.suspended).length, new_period: 4, new_prev: 2, active_7d: 3, sessions: 5, synced: 3, feedback_new: db.feedback.filter((f) => f.status === "new").length,
-          signups: Array.from({ length: days }, (_, k) => ({ day: new Date(Date.now() - (days - 1 - k) * 864e5).toISOString().slice(0, 10), n: [3, 7, 8, 9].includes(days - 1 - k) ? 1 : 0 })) };
+        return {
+          users: db.users.length, students: 2, alumni: 1, faculty: 1, suspended: db.users.filter((u) => u.suspended).length, new_period: 4, new_prev: 2, active_7d: 3, sessions: 5, synced: 3, feedback_new: db.feedback.filter((f) => f.status === "new").length,
+          signups: Array.from({ length: days }, (_, k) => ({ day: new Date(Date.now() - (days - 1 - k) * 864e5).toISOString().slice(0, 10), n: [3, 7, 8, 9].includes(days - 1 - k) ? 1 : 0 }))
+        };
       }
       if (fn === "my_admin") return { role: "owner", perms: null };
       if (fn === "admin_analytics") {
         const days = args.days || 30, daily = Array.from({ length: days }, (_, k) => ({ day: new Date(Date.now() - (days - 1 - k) * 864e5).toISOString().slice(0, 10), n: 20 + ((k * 37) % 45) }));
-        return { views: daily.reduce((a, d) => a + d.n, 0), visitors: Math.round(daily.reduce((a, d) => a + d.n, 0) * 0.38), views_prev: 1100, visitors_prev: 420, daily,
+        return {
+          views: daily.reduce((a, d) => a + d.n, 0), visitors: Math.round(daily.reduce((a, d) => a + d.n, 0) * 0.38), views_prev: 1100, visitors_prev: 420, daily,
           pages: [["/", 410], ["/app/home", 380], ["/app/routine", 210], ["/app/notices", 160], ["/app/alumni", 90]].map(([path, n]) => ({ path, n })),
-          sources: [["direct", 520], ["social", 240], ["search", 160], ["app", 140]].map(([source, n]) => ({ source, n })), devices: [["phone", 690], ["desktop", 320], ["tablet", 40]].map(([device, n]) => ({ device, n })) };
+          sources: [["direct", 520], ["social", 240], ["search", 160], ["app", 140]].map(([source, n]) => ({ source, n })), devices: [["phone", 690], ["desktop", 320], ["tablet", 40]].map(([device, n]) => ({ device, n }))
+        };
       }
       throw new Error(`Unknown function ${fn}`);
     },
-    async sendReset() {},
+    async sendReset() { },
     async upload(path, blob) { return new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(blob); }); },
     async removeFile(path) { db.media_items = db.media_items.filter((m) => m.path !== path); persist(); },
     async purgeResource(id) { db.resources = (db.resources || []).filter((r) => r.id !== id); persist(); },
     async cardUrl() { return ""; },
-    async runJob(job) { const detail = { news: "12 news items (demo)", notices: "20 notices (demo)", newsletters: "0 new issue(s)", events: "6 official events checked (demo)", cleanup: "old trash and logs removed" }[job] || "done";
-      db.job_runs.unshift({ id: db._id++, job, ok: true, detail, ms: 640, trigger: "admin", started_at: now() }); persist(); return { job, ok: true, detail }; },
+    async runJob(job) {
+      const detail = { news: "12 news items (demo)", notices: "20 notices (demo)", newsletters: "0 new issue(s)", events: "6 official events checked (demo)", cleanup: "old trash and logs removed" }[job] || "done";
+      db.job_runs.unshift({ id: db._id++, job, ok: true, detail, ms: 640, trigger: "admin", started_at: now() }); persist(); return { job, ok: true, detail };
+    },
     reset() { localStorage.removeItem(DEMO_KEY); },
-    signOut: async () => {}
+    signOut: async () => { }
   };
 }

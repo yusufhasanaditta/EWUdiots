@@ -80,13 +80,17 @@ a.of-chip:hover { background: var(--primary-l); color: var(--primary); }
 .cu-moves { display: grid; gap: 8px; margin-top: 10px; }
 .cu-moves .btn { justify-content: space-between; min-height: 48px; }
 
-/* Reply thread on a repliable notification. */
-.msg-replies { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; }
-.msg-reply { padding: 8px 12px; border-radius: var(--r12); background: var(--surface-2); }
-.msg-reply.mine { background: var(--primary-l); margin-left: 24px; }
-.msg-reply.staff { margin-right: 24px; }
-.msg-reply b { color: var(--text-3); display: block; margin-bottom: 2px; }
-.msg-reply p { margin: 0; }
+/* Reply thread on a repliable notification & course group chats. */
+.msg-replies { display: grid; gap: 8px; max-height: 380px; overflow-y: auto; overflow-x: hidden; }
+.msg-reply { padding: 9px 12px; border-radius: var(--r12); background: var(--surface-2); word-break: break-word; overflow-wrap: break-word; max-width: 100%; box-sizing: border-box; }
+.msg-reply.mine { background: var(--primary-l); margin-left: 20px; border-top-right-radius: 4px; }
+.msg-reply.staff { margin-right: 20px; border-top-left-radius: 4px; }
+.msg-reply b { color: var(--text); display: block; margin-bottom: 2px; word-break: break-word; }
+.msg-reply p { margin: 0; word-break: break-word; overflow-wrap: break-word; line-height: 1.45; }
+@media (max-width: 480px) {
+  .msg-reply.mine { margin-left: 8px; }
+  .msg-reply.staff { margin-right: 8px; }
+}
 
 /* "Build routines from my plan" call-to-action in the planner. */
 .pl-plan-cta { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r12); background: var(--primary-l); border: 1px solid var(--primary); }
@@ -117,3 +121,55 @@ a.of-chip:hover { background: var(--primary-l); color: var(--primary); }
 .cu-moves .btn { width: 100%; min-width: 0; gap: 10px; white-space: normal; text-align: left; }
 .cu-moves .btn .xs { color: inherit; opacity: .85; flex: none; }
 .cu-moves .btn .xs.over { color: var(--error-t); opacity: 1; }
+
+/* ── Planner: Avoid slots, Routine constraints & Pinned items ── */
+.pl-slot-chip {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pl-slot-chip:hover { border-color: var(--primary); }
+.pl-slot-chip.avoided {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: #ef4444;
+  color: #ef4444;
+  font-weight: 600;
+}
+.pl-pinned-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(124, 58, 237, 0.12);
+  border: 1px solid var(--primary);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.cg-members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+@media (max-width: 480px) {
+  .cg-members-grid { grid-template-columns: 1fr; }
+}
+.cg-member-chip {
+  min-width: 0;
+  box-sizing: border-box;
+  word-break: break-word;
+}
+.cg-member-chip .ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

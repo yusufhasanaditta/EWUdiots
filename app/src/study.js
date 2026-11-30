@@ -174,7 +174,7 @@ export function install(ctx) {
   const focusToday = () => minutesOn(dkey());
   const fmtH = (m) => m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + "m" : ""}`.trim() : `${m}m`;
   const SOUNDS = [["off", "volx", "No Sound", "#94a3b8"], ["rain", "rain", "Rain", "#475569"], ["library", "library", "Library", "#a16207"],
-    ["cafe", "coffee", "Cafe", "#b45309"], ["brown", "wave", "Brown Noise", "#7c3aed"]];
+  ["cafe", "coffee", "Cafe", "#b45309"], ["brown", "wave", "Brown Noise", "#7c3aed"]];
   let fTab = "timer", aRange = "today", aDay = dkey();
 
   pages.focus = () => {
@@ -278,8 +278,10 @@ export function install(ctx) {
     if (rv) return reviewView();
     const s = st(), decks = myCourses().filter((d) => s.cards.some((c) => c.course === d.code) || cTab === "decks"), due = dueCards().length;
     const mastered = s.cards.filter((c) => (c.ivl || 0) >= 21).length;
-    const deckRow = (d) => { const all = s.cards.filter((c) => c.course === d.code), du = all.filter((c) => c.due <= today()).length, m = all.filter((c) => (c.ivl || 0) >= 7).length;
-      return `<div class="deck"><span class="itile lg ${ctx.toneFor(d.code)}">${icon("cards")}</span><div class="body"><div class="row between nowrap"><b>${esc(d.code)}</b><span class="pill ${du ? "red" : "green"}">${du} due</span></div><div class="small">${esc(d.title || "")}</div><div class="row nowrap mt-s">${ctx.bar(all.length ? (100 * m) / all.length : 0)}<span class="xs">${m} / ${all.length} cards</span></div></div><button class="btn sm icon-only ghost" data-deck="${esc(d.code)}" aria-label="Open ${esc(d.code)} deck">${icon("chevR")}</button></div>`; };
+    const deckRow = (d) => {
+      const all = s.cards.filter((c) => c.course === d.code), du = all.filter((c) => c.due <= today()).length, m = all.filter((c) => (c.ivl || 0) >= 7).length;
+      return `<div class="deck"><span class="itile lg ${ctx.toneFor(d.code)}">${icon("cards")}</span><div class="body"><div class="row between nowrap"><b>${esc(d.code)}</b><span class="pill ${du ? "red" : "green"}">${du} due</span></div><div class="small">${esc(d.title || "")}</div><div class="row nowrap mt-s">${ctx.bar(all.length ? (100 * m) / all.length : 0)}<span class="xs">${m} / ${all.length} cards</span></div></div><button class="btn sm icon-only ghost" data-deck="${esc(d.code)}" aria-label="Open ${esc(d.code)} deck">${icon("chevR")}</button></div>`;
+    };
     const missing = myCourses().filter((d) => !s.cards.some((c) => c.course === d.code));
     let body;
     if (cTab === "decks") body = `${decks.length ? decks.map(deckRow).join("") : `<div class="card">${ctx.empty("icon:cards", "No decks yet", "Sync your routine to get a deck per course, or add cards with any course code.")}</div>`}
@@ -435,16 +437,17 @@ export function install(ctx) {
     return `${ctx.head("Exam Planner", "Add your topics. We spread revision across your free time before each exam.", `<button class="btn primary" id="ex-add">${icon("plus")} Add Exam</button>`)}
       ${!exams.length ? `<div class="card">${ctx.empty("mascot-reading", "No exams coming up", "Add a mid-term or final and we'll build a day-by-day revision plan around your classes.", `<button class="btn primary" id="ex-add2">${icon("plus")} Add an Exam</button>`)}</div>` : `
       <div class="grid g3">${exams.map((e) => {
-        const p = prepOf(e.id), d = Math.ceil((new Date(e.due) - Date.now()) / 864e5);
-        const mine = plan.filter((x) => x.exam.id === e.id), doneN = Object.keys(p.done).filter((k) => k.startsWith(e.id + "|")).length;
-        const ready = p.topics.length ? Math.round((100 * p.topics.reduce((a, t) => a + (t.conf || 1) - 1, 0)) / (p.topics.length * 2)) : 0;
-        return `<article class="ccard stack" style="--cc:${ctx.colorFor(e.course || e.title)};gap:10px">
+      const p = prepOf(e.id), d = Math.ceil((new Date(e.due) - Date.now()) / 864e5);
+      const mine = plan.filter((x) => x.exam.id === e.id), doneN = Object.keys(p.done).filter((k) => k.startsWith(e.id + "|")).length;
+      const ready = p.topics.length ? Math.round((100 * p.topics.reduce((a, t) => a + (t.conf || 1) - 1, 0)) / (p.topics.length * 2)) : 0;
+      return `<article class="ccard stack" style="--cc:${ctx.colorFor(e.course || e.title)};gap:10px">
           <div class="row between"><span class="pill">${esc(e.course || "Exam")}</span><span class="pill ${d <= 3 ? "red" : d <= 7 ? "amber" : "blue"}">${d} day${d === 1 ? "" : "s"} left</span></div>
           <h3>${esc(e.title)}</h3><p class="xs">${new Date(e.due).toLocaleString("en-GB", { weekday: "long", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
           <div><div class="row between xs"><span>Confidence</span><b>${ready}%</b></div>${ctx.bar(ready)}</div>
           <div class="row" style="gap:6px">${p.topics.map((t) => `<button class="chip" data-topic="${e.id}|${t.id}" title="Tap to change confidence. Right-click to remove."><span class="pill ${CONF[t.conf || 1][1]}" style="padding:0 6px">${CONF[t.conf || 1][0]}</span>${esc(t.name)}</button>`).join("") || `<span class="xs">Add chapters or topics to plan smarter.</span>`}</div>
           <form class="row nowrap" data-tadd="${e.id}"><input class="input" name="t" placeholder="Add topic, e.g. Chapter 3" maxlength="60" aria-label="New topic for ${esc(e.title)}"><button class="btn icon-only" aria-label="Add topic">${icon("plus")}</button></form>
-          <p class="xs">${mine.length} sessions planned · ${doneN} done</p></article>`; }).join("")}</div>
+          <p class="xs">${mine.length} sessions planned · ${doneN} done</p></article>`;
+    }).join("")}</div>
       <section class="card mt"><div class="card-h"><h2>Your Revision Plan</h2>
           <div class="row small"><label class="row">Per day <select class="select sm" id="ex-per">${[1, 2, 3, 4].map((n) => `<option ${s.perDay === n ? "selected" : ""}>${n}</option>`).join("")}</select></label>
           <label class="row">Length <select class="select sm" id="ex-len">${[25, 50, 90].map((n) => `<option value="${n}" ${s.sessLen === n ? "selected" : ""}>${n} min</option>`).join("")}</select></label></div></div>
@@ -484,9 +487,11 @@ export function install(ctx) {
   };
 
   /* ───────── My courses + course hub ───────── */
-  const skipChip = (code) => { const s = ctx.attendance?.stats(code); if (!s || !(s.present + s.absent)) return ""; const low = s.pct != null && s.pct < ctx.attendance.minOf(code);
+  const skipChip = (code) => {
+    const s = ctx.attendance?.stats(code); if (!s || !(s.present + s.absent)) return ""; const low = s.pct != null && s.pct < ctx.attendance.minOf(code);
     if (s.canMiss > 0 && low) return `<span class="pill amber skip-chip">${icon("alert", "sm")} Below ${ctx.attendance.minOf(code)}% now · can miss ${s.canMiss} more this term</span>`;
-    return s.canMiss > 0 ? `<span class="pill green skip-chip">${icon("checkc", "sm")} Can miss ${s.canMiss} more this term</span>` : `<span class="pill red skip-chip">${icon("alert", "sm")} Can't miss any more</span>`; };
+    return s.canMiss > 0 ? `<span class="pill green skip-chip">${icon("checkc", "sm")} Can miss ${s.canMiss} more this term</span>` : `<span class="pill red skip-chip">${icon("alert", "sm")} Can't miss any more</span>`;
+  };
   const attOf = (code) => { const a = S().attendance[code]; return a && a.held ? Math.round((100 * (a.held - a.missed)) / a.held) : null; };
   /* Courses from earlier semesters: grades first, then every earlier semester's classes from the portal sync, so a
      finished semester shows up even before its grade report is synced (its grade reads "Pending"). */
@@ -544,7 +549,7 @@ export function install(ctx) {
       const state = k < ck ? "done" : k === ck ? "now" : "next";
       const courses = state === "done" ? done.map((r) => ({ code: r.code, title: r.title, cr: r.cr, g: r.g || "" }))
         : state === "now" ? curCodes.map((c) => ({ code: c, title: (St.routine.find((r) => r.code === c) || {}).title || "", cr: cr(c) }))
-        : own[sem] ? own[sem].map((c) => ({ code: c, cr: cr(c), title: (St.curriculum || []).find((x) => x.code === c)?.title || "" })) : auto[sem] || [];
+          : own[sem] ? own[sem].map((c) => ({ code: c, cr: cr(c), title: (St.curriculum || []).find((x) => x.code === c)?.title || "" })) : auto[sem] || [];
       out.push({ n: i + 1, sem, state, courses, mine: !!own[sem] });
     }
     return `${Object.keys(own).length ? `<div class="row between mt wrap" style="gap:8px"><p class="small muted" style="margin:0">Some future semesters use your own plan.</p><button class="btn sm ghost" id="p12-auto">${icon("sparkle", "sm")} Reset to auto-plan</button></div>` : ""}${semUi.render(out)}`;
@@ -577,11 +582,13 @@ export function install(ctx) {
     const plan = St.curriculum?.length ? roadmap(St.curriculum, St.grades, curCodes, nextSem(St.routineSem || ctx.currentSemester()), { perSem, planned: St.planner.courses || [] }) : [];
     const leftCr = St.curriculum?.length ? ds.credits.left : Math.max(0, total - earned - ds.credits.current);
     const gradSem = plan.length ? plan[plan.length - 1].sem : leftCr > 0 ? (() => { let s = St.routineSem || ctx.currentSemester(); for (let i = 0; i < Math.ceil(leftCr / perSem); i++) s = nextSem(s); return s; })() : St.routineSem;
-    const card = (c) => { const att = attOf(c.code), ms = ctx.marksSummary ? ctx.marksSummary(c.code) : null;
+    const card = (c) => {
+      const att = attOf(c.code), ms = ctx.marksSummary ? ctx.marksSummary(c.code) : null;
       return `<a class="ccard" href="#/course?c=${encodeURIComponent(c.code)}" style="--cc:${ctx.colorFor(c.code)}"><span class="chev-abs">${icon("chevR")}</span><h3>${esc(c.code)}</h3><div class="t">${esc(c.title || "")}</div>
         <div class="meta"><span>${icon("room")} ${esc(c.room || "TBA")}</span>${c.faculty ? `<span>${icon("user")} ${esc(ctx.facName(c.faculty))}</span>` : ""}</div>
         ${skipChip(c.code)}<div class="bars"><div><span class="xs">Attendance</span><div class="row nowrap">${ctx.bar(att ?? 0, att !== null && att < 70 ? "red" : "green")}<b class="small num">${att !== null ? att + "%" : "—"}</b></div></div>
-          <div><span class="xs">Current Marks</span><div class="row nowrap">${ctx.bar(ms && ms.of ? (100 * ms.got) / ms.of : 0)}<b class="small num">${ms && ms.of ? `${ms.got}/${ms.of}` : "—"}</b></div></div></div></a>`; };
+          <div><span class="xs">Current Marks</span><div class="row nowrap">${ctx.bar(ms && ms.of ? (100 * ms.got) / ms.of : 0)}<b class="small num">${ms && ms.of ? `${ms.got}/${ms.of}` : "—"}</b></div></div></div></a>`;
+    };
     const doneCard = (r) => { const p = pastCourse(r.code); return `<a class="ccard done" href="#/course?c=${encodeURIComponent(r.code)}" style="--cc:${ctx.colorFor(r.code)}"><div class="row between nowrap"><h3>${esc(r.code)}</h3><span class="grade-chip g-${esc(r.g ? r.g.replace("+", "p").replace("-", "m") : "na")}">${esc(r.g || "Pending")}</span></div><div class="t">${esc(r.title || p?.title || "")}</div><p class="xs mt-s">${r.cr !== "" ? `${r.cr} credits` : "Credits after grade sync"}${p?.faculty ? ` · ${esc(ctx.facName(p.faculty))}` : ""}${p?.sec ? ` · Sec ${esc(p.sec)}` : ""}</p></a>`; };
     const leftCard = (c, needs) => `<div class="ccard left" style="--cc:${ctx.colorFor(c.code)}"><div class="row between nowrap"><h3>${esc(c.code)}</h3><span class="pill">${c.cr} cr</span></div><div class="t">${esc(c.title || "")}</div>${needs?.length ? `<p class="xs mt-s">${icon("lock", "sm")} Needs ${needs.map(esc).join(", ")}</p>` : `<p class="xs mt-s" style="color:var(--success-t)">${icon("checkc", "sm")} You can take it next</p>`}</div>`;
     let body = "";
@@ -590,9 +597,11 @@ export function install(ctx) {
       const rows = pastRows(St, ds);
       const bySem = {}; rows.forEach((r) => (bySem[r.sem || "Earlier"] = bySem[r.sem || "Earlier"] || []).push(r));
       const sems = [...new Set([...Object.keys(bySem), ...doneSems(St, rows)])].sort((a, b) => ctx.semesterKey(b) - ctx.semesterKey(a));
-      body = sems.length ? `<p class="small muted mt">Every semester you've finished. Grades come from your synced Grade Report; you can also add a semester's courses yourself.</p>${sems.map((s, i) => { const list = bySem[s] || [], t = ctx.cgpaOf(list);
-          return `<div class="sem-h mt"><h3>${esc(s.replace("-", " "))}${s !== "Earlier" ? ` <span class="pill">Semester ${semNo(St, rows, s)}</span>` : ""}</h3><span class="xs">${t.credits ? `Term GPA ${t.cgpa.toFixed(2)} · ` : ""}${list.reduce((a, r) => a + (Number(r.cr) || 0), 0)} credits${s !== "Earlier" ? ` · <button class="lnk" data-addsem="${esc(s)}">${icon("plus", "sm")} Add courses</button>` : ""}</span></div>
-          ${list.length ? `<div class="grid g3 mt-s">${list.map(doneCard).join("")}</div>` : `<div class="card mt-s sem-empty row nowrap"><span class="itile purple">${icon("cap")}</span><div class="grow"><b>No courses for ${esc(s.replace("-", " "))} yet</b><p class="xs">Sync your Grade Report, or add this semester's courses and grades yourself.</p></div><button class="btn sm primary" data-addsem="${esc(s)}">${icon("plus", "sm")} Add</button></div>`}`; }).join("")}`
+      body = sems.length ? `<p class="small muted mt">Every semester you've finished. Grades come from your synced Grade Report; you can also add a semester's courses yourself.</p>${sems.map((s, i) => {
+        const list = bySem[s] || [], t = ctx.cgpaOf(list);
+        return `<div class="sem-h mt"><h3>${esc(s.replace("-", " "))}${s !== "Earlier" ? ` <span class="pill">Semester ${semNo(St, rows, s)}</span>` : ""}</h3><span class="xs">${t.credits ? `Term GPA ${t.cgpa.toFixed(2)} · ` : ""}${list.reduce((a, r) => a + (Number(r.cr) || 0), 0)} credits${s !== "Earlier" ? ` · <button class="lnk" data-addsem="${esc(s)}">${icon("plus", "sm")} Add courses</button>` : ""}</span></div>
+          ${list.length ? `<div class="grid g3 mt-s">${list.map(doneCard).join("")}</div>` : `<div class="card mt-s sem-empty row nowrap"><span class="itile purple">${icon("cap")}</span><div class="grow"><b>No courses for ${esc(s.replace("-", " "))} yet</b><p class="xs">Sync your Grade Report, or add this semester's courses and grades yourself.</p></div><button class="btn sm primary" data-addsem="${esc(s)}">${icon("plus", "sm")} Add</button></div>`}`;
+      }).join("")}`
         : `<div class="card mt">${ctx.empty("icon:cap", "No completed courses yet", "Sync your grade report to see every course you've done.", `<a class="btn primary" href="#/sync">Sync portal</a>`)}</div>`;
     } else if (coTab === "left") {
       body = St.curriculum?.length ? `${ds.ready.length ? `<h3 class="mt">Ready to take <span class="xs">· ${ds.ready.length}</span></h3><div class="grid g3 mt-s">${ds.ready.map((c) => leftCard(c)).join("")}</div>` : ""}
@@ -719,7 +728,7 @@ export function install(ctx) {
     const c = myCourses().find((x) => x.code === code) || pastCourse(code) || { code, sec: "" };
     const sem = S().routineSem || ctx.currentSemester?.() || "";
     const uid = ctx.C.user?.id;
-    await ctx.cloud.syncCourseGroups(S().routine, sem, S().profile).catch(() => {});
+    await ctx.cloud.syncCourseGroups(S().routine, sem, S().profile).catch(() => { });
     const g = await ctx.cloud.courseGroup(code, c.sec, sem).catch(() => null);
     const list = $("#cg-list", el), count = $("#cg-count", el), roster = $("#cg-roster-box", el);
 
@@ -731,29 +740,39 @@ export function install(ctx) {
       const myName = myProfile.name || ctx.C.user?.user_metadata?.full_name || "You";
       const myEmail = ctx.C.user?.email || (myProfile.id ? `${myProfile.id}@std.ewubd.edu` : "");
       const myId = myProfile.id || "";
+      const isUuid = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || "").trim());
 
       return `<div class="cg-roster-wrap">
         <b class="xs" style="text-transform:uppercase;letter-spacing:.05em;color:var(--muted)">Classmates Roster (${members.length})</b>
-        <div class="cg-members-grid mt-s" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));gap:10px">
+        <div class="cg-members-grid mt-s">
           ${members.map((m, idx) => {
-            const isMe = m.user_id === uid;
-            const name = isMe ? `${myName} (You)` : (m.student_name || (m.student_id ? `Student ${m.student_id}` : `Student #${idx + 1}`));
-            const studentId = isMe ? myId : (m.student_id || "");
-            const email = isMe ? myEmail : (m.student_email || (studentId ? `${studentId}@std.ewubd.edu` : ""));
-            const joinedText = m.joined_at ? `Joined ${timeAgo(m.joined_at)}` : "Enrolled";
-            const initials = (name || "EWU").split(/\s+/).filter((w) => w && !/^(md|dr|mr|ms)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "ST";
+        const isMe = m.user_id === uid;
+        let sId = isMe ? myId : (m.student_id || "");
+        if (!sId && m.student_email) {
+          const match = m.student_email.match(/^(\d{4}-\d-\d{2}-\d{3})/);
+          if (match) sId = match[1];
+        }
+        let cleanName = isMe ? `${myName} (You)` : (m.student_name || "");
+        if (!cleanName || isUuid(cleanName) || cleanName === "EWU Student") {
+          cleanName = sId ? `Student ${sId}` : `Classmate #${idx + 1}`;
+        }
+        const name = cleanName;
+        const studentId = sId;
+        const email = isMe ? myEmail : (m.student_email || (studentId ? `${studentId}@std.ewubd.edu` : ""));
+        const joinedText = m.joined_at ? `Joined ${timeAgo(m.joined_at)}` : "Enrolled";
+        const initials = (name || "EWU").split(/\s+/).filter((w) => w && !/^(md|dr|mr|ms)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "ST";
 
-            return `<div class="cg-member-chip ${isMe ? "me" : ""}" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card-subtle, rgba(139,92,246,0.06));border-radius:10px;border:1px solid ${isMe ? "var(--primary)" : "var(--border)"}">
-              <span class="avatar sm ${isMe ? "purple" : "neutral"}" style="font-size:12px;font-weight:700">${esc(initials)}</span>
-              <div class="min0" style="flex:1">
-                <div class="row nowrap between" style="gap:4px">
-                  <b class="ellipsis xs" style="color:var(--text);font-weight:600" title="${esc(name)}">${esc(name)}</b>
-                  ${studentId ? `<span class="xxs muted" style="font-size:10px;white-space:nowrap">${esc(studentId)}</span>` : ""}
-                </div>
-                ${email ? `<a class="ellipsis xxs" href="mailto:${esc(email)}" style="display:inline-flex;align-items:center;gap:4px;color:var(--primary);text-decoration:none;margin-top:2px" title="Email ${esc(email)}">${icon("mail", "xs")}${esc(email)}</a>` : `<span class="xxs muted" style="font-size:11px">${esc(joinedText)}</span>`}
-              </div>
-            </div>`;
-          }).join("")}
+        return `<div class="cg-member-chip ${isMe ? "me" : ""}" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card-subtle, rgba(139,92,246,0.06));border-radius:10px;border:1px solid ${isMe ? "var(--primary)" : "var(--border)"}">
+          <span class="avatar sm ${isMe ? "purple" : "neutral"}" style="font-size:12px;font-weight:700">${esc(initials)}</span>
+          <div class="min0" style="flex:1">
+            <div class="row nowrap between" style="gap:4px">
+              <b class="ellipsis xs" style="color:var(--text);font-weight:600" title="${esc(name)}">${esc(name)}</b>
+              ${studentId ? `<span class="xxs muted" style="font-size:10px;white-space:nowrap">${esc(studentId)}</span>` : ""}
+            </div>
+            ${email ? `<a class="ellipsis xxs" href="mailto:${esc(email)}" style="display:inline-flex;align-items:center;gap:4px;color:var(--primary);text-decoration:none;margin-top:2px" title="Email ${esc(email)}">${icon("mail", "xs")}${esc(email)}</a>` : `<span class="xxs muted" style="font-size:11px">${esc(joinedText)}</span>`}
+          </div>
+        </div>`;
+      }).join("")}
         </div>
       </div>`;
     };
@@ -770,10 +789,48 @@ export function install(ctx) {
     if (count) count.textContent = `${memberCount} member${memberCount === 1 ? "" : "s"}`;
     if (roster) roster.innerHTML = renderRoster(members);
 
-    const render = (msgs) => msgs.length ? msgs.map((m) => {
+    const isUuid = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || "").trim());
+    const memberMap = new Map();
+    (members || []).forEach((mem) => {
+      if (mem.user_id) memberMap.set(mem.user_id, mem);
+    });
+
+    const myProfile = S().profile || {};
+    const myId = myProfile.id || "";
+
+    const resolveAuthor = (m, isMine, idx) => {
+      if (isMine) return { name: "You", id: myId, initials: "YOU" };
+      const mem = memberMap.get(m.user_id);
+      let sId = mem?.student_id || "";
+      if (!sId && (mem?.student_email || m.author_email)) {
+        const match = (mem?.student_email || m.author_email).match(/^(\d{4}-\d-\d{2}-\d{3})/);
+        if (match) sId = match[1];
+      }
+      let author = m.author_name;
+      if (!author || isUuid(author) || author === "EWU Student" || author === "undefined") {
+        if (mem?.student_name && !isUuid(mem.student_name)) author = mem.student_name;
+        else if (sId) author = `Student ${sId}`;
+        else author = `Classmate #${idx + 1}`;
+      }
+      const initials = (author || "ST").split(/\s+/).filter((w) => w && !/^(md|dr|mr|ms)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "ST";
+      return { name: author, id: sId, initials };
+    };
+
+    const render = (msgs) => msgs.length ? msgs.map((m, idx) => {
       const isMine = m.user_id === uid;
-      const authorLabel = isMine ? "You" : (m.author_name || "Classmate");
-      return `<div class="msg-reply ${isMine ? "mine" : "staff"}"><b class="xs">${esc(authorLabel)}</b><p>${esc(m.body)}</p></div>`;
+      const { name: authorLabel, id: authorId, initials } = resolveAuthor(m, isMine, idx);
+      const timeStr = m.created_at ? timeAgo(m.created_at) : "";
+      return `<div class="msg-reply ${isMine ? "mine" : "staff"}">
+        <div class="row nowrap between" style="gap:8px;align-items:center;margin-bottom:3px">
+          <div class="row nowrap" style="gap:6px;align-items:center">
+            <span class="avatar xs ${isMine ? "purple" : "neutral"}" style="font-size:10px;font-weight:700">${esc(initials)}</span>
+            <b class="xs" style="color:var(--text);font-weight:600">${esc(authorLabel)}</b>
+            ${authorId && !authorLabel.includes(authorId) ? `<span class="xxs muted" style="font-size:10.5px">(${esc(authorId)})</span>` : ""}
+          </div>
+          ${timeStr ? `<span class="xxs muted" style="font-size:10px;white-space:nowrap">${esc(timeStr)}</span>` : ""}
+        </div>
+        <p style="margin:0;font-size:13.5px;line-height:1.45">${esc(m.body)}</p>
+      </div>`;
     }).join("") : `<p class="xs muted">No messages yet. Say hi to your class.</p>`;
     if (list) { list.innerHTML = render(g.messages || []); list.scrollTop = list.scrollHeight; }
 
@@ -787,7 +844,7 @@ export function install(ctx) {
       if (navigator.share) {
         try { await navigator.share(shareData); } catch { /* dismissed */ }
       } else {
-        await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+        await navigator.clipboard?.writeText(shareUrl).catch(() => { });
         toast("Invite link copied!", "success", "Share it with your classmates in WhatsApp or Messenger.");
       }
     });
@@ -797,7 +854,7 @@ export function install(ctx) {
       const btn = e.target.querySelector("button[type=submit]") || e.target.querySelector("button"); ctx.busy(btn, true, "Sending…");
       try {
         const myProfile = S().profile || {};
-        const authorName = myProfile.name || ctx.C.user?.user_metadata?.full_name || "EWU Student";
+        const authorName = myProfile.name || ctx.C.user?.user_metadata?.full_name || (myProfile.id ? `Student ${myProfile.id}` : "EWU Student");
         const authorEmail = ctx.C.user?.email || (myProfile.id ? `${myProfile.id}@std.ewubd.edu` : "");
         const row = await ctx.cloud.sendCourseGroupMessage(g.id, body, authorName, authorEmail);
         t.value = ""; ctx.busy(btn, false);
@@ -831,8 +888,8 @@ export function install(ctx) {
           </div>
           <div class="grid g2" id="cg-grid">
             ${courses.map((c) => {
-              const fac = ctx.facName(c.faculty) || c.faculty || "TBA";
-              return `<article class="card cg-card" data-code="${esc(c.code)}">
+      const fac = ctx.facName(c.faculty) || c.faculty || "TBA";
+      return `<article class="card cg-card" data-code="${esc(c.code)}">
                 <div class="row between" style="margin-bottom:8px">
                   <span class="pill purple"><b>${esc(c.code)}</b></span>
                   ${c.sec ? `<span class="pill">Section ${esc(c.sec)}</span>` : ""}
@@ -844,10 +901,10 @@ export function install(ctx) {
                   <a class="btn sm primary" href="#/course?c=${encodeURIComponent(c.code)}&tab=group">${icon("community", "sm")} Open Group</a>
                 </div>
               </article>`;
-            }).join("")}
+    }).join("")}
           </div>`
-          : `<div class="card">${ctx.empty("icon:community", "No Enrolled Courses Yet", "Sync your routine from the student portal to automatically join your section groups and meet your classmates.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync Portal Routine</a>`)}</div>`
-        }
+        : `<div class="card">${ctx.empty("icon:community", "No Enrolled Courses Yet", "Sync your routine from the student portal to automatically join your section groups and meet your classmates.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync Portal Routine</a>`)}</div>`
+      }
       </div>`;
   };
 
@@ -911,7 +968,7 @@ export function install(ctx) {
     g.fillStyle = "#fff"; g.font = F(800, name.length > 14 ? 84 : 104); g.fillText(name, 80, 450);
     g.font = F(500, 30); g.fillStyle = "rgba(255,255,255,.85)"; g.fillText((S0.profile?.program || "East West University").slice(0, 52), 80, 505);
     const tiles = [showCgpa && (x.cgpa ? ["CGPA", x.cgpa.toFixed(2)] : null), ["Study Hours", String(Math.round(x.totalMin / 60))], ["Streak", `${x.streak} days`], ["Cards", String(x.reviews)],
-      ["Level", `Lv ${L.n}`], ["Courses", String(new Set(S0.routine.map((r) => r.code)).size)], ["Badges", `${unlocked().length}/${BADGES.length}`]].filter(Boolean).slice(0, 6);
+    ["Level", `Lv ${L.n}`], ["Courses", String(new Set(S0.routine.map((r) => r.code)).size)], ["Badges", `${unlocked().length}/${BADGES.length}`]].filter(Boolean).slice(0, 6);
     tiles.forEach(([k, v], i) => {
       const cx = 80 + (i % 2) * 470, cy = 580 + Math.floor(i / 2) * 190;
       g.fillStyle = "rgba(255,255,255,.14)"; roundRect(g, cx, cy, 450, 165, 36); g.fill();

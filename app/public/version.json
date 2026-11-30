@@ -1,10 +1,10 @@
 {
-  "version": "2.42.1",
-  "minVersion": "2.42.1",
+  "version": "2.42.2",
+  "minVersion": "2.42.2",
   "notes": [
-    "Course Groups Roster: Display real student names, emails, and student IDs for classmates",
-    "Seat Radar: Fixed radar icon display and enabled seamless course and section selection",
-    "CGPA Targeter: Smooth real-time goal slider, fine-tuning buttons, and mobile layout fixes"
+    "Advising Planner: Pin section or faculty, avoid custom time slots, set max classes per day and time range",
+    "Course Groups: Student names & ID privacy fix; no encrypted UUIDs displayed in chat roster or messages",
+    "UI Improvements: Enhanced mobile layout, zero overflow across CGPA Targeter, chips, and chat cards"
   ],
   "apk": "/download/android",
   "extension": "1.8.0",

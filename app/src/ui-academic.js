@@ -40,7 +40,7 @@ export function install(ctx) {
         <div class="mt">${ctx.seg([["grid", `${icon("list")} List View`], ["cal", `${icon("calendar")} Calendar View`]], rView === "list" ? "grid" : rView === "grid" ? "grid" : "cal", "data-rvm", "fill")}</div>
         ${clashes.size ? `<div class="alert red mt"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Some classes overlap.</p></div></div>` : ""}
         ${rView === "cal" ? `<div class="mt">${weekGrid(blocks, clashes, ws)}</div>` : `<div class="mt">${dayBlocks.length ? dayBlocks.map((b) => `<a class="tblock" href="#/course?c=${encodeURIComponent(b.code)}" style="--cc:${ctx.colorFor(b.code)}"><span class="tt">${ctx.fmtShort(b.s)}<br>${ctx.fmtShort(b.e)}</span><div class="min0"><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span>${esc(b.title || "")}</span><span class="xs" style="display:flex;gap:4px;align-items:center">${icon("room", "sm")} ${esc(b.room || "TBA")}</span></div>${icon("chevR")}</a>`).join("")
-          : rOff ? `<div class="cg-off-banner"><span class="itile red">${icon("sun")}</span><div><b>${esc(ctx.acal.short(rOff))}</b><p class="small">University holiday on ${rDate.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}: no classes.</p></div></div>`
+        : rOff ? `<div class="cg-off-banner"><span class="itile red">${icon("sun")}</span><div><b>${esc(ctx.acal.short(rOff))}</b><p class="small">University holiday on ${rDate.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}: no classes.</p></div></div>`
           : ctx.empty("mascot-reading", "No Classes Today", "Take a break or get ahead!", `<a class="btn sm" href="#/focus">${icon("target")} Explore Focus</a>`)}</div>
         ${dayBlocks.length ? `<h3 class="mt">${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][rDay]} · ${dayBlocks.length} Class${dayBlocks.length > 1 ? "es" : ""}</h3><section class="card tight mt-s">${dayBlocks.map((b) => `<div class="lrow"><span style="width:4px;height:36px;border-radius:3px;background:${ctx.colorFor(b.code)}"></span><b style="width:72px">${esc(b.code)}</b><div class="body"><b style="font-size:13.5px">${esc(b.title || (b.lab ? "Lab" : "Class"))}</b><span>${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)} | ${esc(b.room || "TBA")}</span></div><button class="btn sm icon-only ghost" data-edit="${b.id}" aria-label="Edit ${esc(b.code)}">${icon("more")}</button></div>`).join("")}</section>` : ""}`}
         <button class="btn primary block lg mt" id="ics-btn-m2">${icon("calendar")} Export to Google Calendar</button>
@@ -144,12 +144,14 @@ export function install(ctx) {
 
   /* ═════════════ ADVISING PLANNER ═════════════ */
   function generateCombos() {
-    const P = S().planner, O = ctx.offered(), F = P.filters || {}, maxPerDay = S().rules.maxPerDay || 0;
+    const P = S().planner, O = ctx.offered(), F = P.filters || {};
+    const maxPerDay = Number(F.maxPerDay) || Number(S().rules.maxPerDay) || 0;
     const gapPref = F.gapPref || "any";
     P.facPref = P.facPref || {};
+    P.pins = P.pins || {};
     const lists = P.courses.map((code) => {
       let secs = O[code]?.sections || [];
-      if (P.pins[code]) secs = secs.filter((s) => s.sec === P.pins[code]);
+      if (P.pins[code]) secs = secs.filter((s) => String(s.sec) === String(P.pins[code]));
       else {
         if (P.facPref[code]) {
           const match = secs.filter((s) => s.faculty === P.facPref[code]);
@@ -158,6 +160,24 @@ export function install(ctx) {
         if (F.hideFull) secs = secs.filter((s) => s.seats === undefined || s.seats > 0);
         if (F.noEarly) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.s >= 600));
         if (F.daysOff && F.daysOff.length) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => !F.daysOff.includes(b.day)));
+        if (F.avoidSlots && F.avoidSlots.length) {
+          secs = secs.filter((s) => {
+            const bl = ctx.sectionBlocks(code, s);
+            return bl.every((b) => !F.avoidSlots.some((slot) => {
+              const [sStr, eStr] = String(slot).split("-");
+              const slotS = ctx.toMin(sStr), slotE = ctx.toMin(eStr);
+              return b.s < slotE && b.e > slotS;
+            }));
+          });
+        }
+        if (F.earliestStart) {
+          const minMin = ctx.toMin(F.earliestStart);
+          secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.s >= minMin));
+        }
+        if (F.latestEnd) {
+          const maxMin = ctx.toMin(F.latestEnd);
+          secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.e <= maxMin));
+        }
       }
       return secs.map((s) => ({ code, s, blocks: ctx.sectionBlocks(code, s) }));
     });
@@ -174,48 +194,52 @@ export function install(ctx) {
       }
     })(0, [], []);
     const fac = ctx.facultyIndex();
-    return { blocked: [], combos: combos.map((c) => {
-      const bl = c.flatMap((o) => o.blocks), days = new Set(bl.map((b) => b.day));
-      let gaps = 0, gapCount = 0, totalGap = 0, minGap = 9999, maxGap = 0;
-      days.forEach((d) => {
-        const xs = bl.filter((b) => b.day === d).sort((a, b) => a.s - b.s);
-        for (let k = 1; k < xs.length; k++) {
-          const rawGap = Math.max(0, xs[k].s - xs[k - 1].e);
-          totalGap += rawGap;
-          gapCount++;
-          if (rawGap > maxGap) maxGap = rawGap;
-          if (rawGap < minGap) minGap = rawGap;
-          gaps += Math.max(0, rawGap - 10);
+    return {
+      blocked: [], combos: combos.map((c) => {
+        const bl = c.flatMap((o) => o.blocks), days = new Set(bl.map((b) => b.day));
+        let gaps = 0, gapCount = 0, totalGap = 0, minGap = 9999, maxGap = 0;
+        days.forEach((d) => {
+          const xs = bl.filter((b) => b.day === d).sort((a, b) => a.s - b.s);
+          for (let k = 1; k < xs.length; k++) {
+            const rawGap = Math.max(0, xs[k].s - xs[k - 1].e);
+            totalGap += rawGap;
+            gapCount++;
+            if (rawGap > maxGap) maxGap = rawGap;
+            if (rawGap < minGap) minGap = rawGap;
+            gaps += Math.max(0, rawGap - 10);
+          }
+        });
+        if (gapCount === 0) minGap = 0;
+        const avgGap = gapCount ? Math.round(totalGap / gapCount) : 0;
+        let gapPenalty = 0;
+        if (gapPref === "back-to-back") {
+          gapPenalty = gaps * 2.5;
+        } else if (gapPref === "15-30") {
+          gapPenalty = Math.abs(avgGap - 20) * 2 + (avgGap < 12 ? 40 : 0);
+        } else if (gapPref === "30-60") {
+          gapPenalty = Math.abs(avgGap - 45) * 2 + (avgGap < 20 ? 80 : 0);
+        } else if (gapPref === "60+") {
+          gapPenalty = avgGap < 60 ? (60 - avgGap) * 3 : 0;
         }
-      });
-      if (gapCount === 0) minGap = 0;
-      const avgGap = gapCount ? Math.round(totalGap / gapCount) : 0;
-      let gapPenalty = 0;
-      if (gapPref === "back-to-back") {
-        gapPenalty = gaps * 2.5;
-      } else if (gapPref === "15-30") {
-        gapPenalty = Math.abs(avgGap - 20) * 2 + (avgGap < 12 ? 40 : 0);
-      } else if (gapPref === "30-60") {
-        gapPenalty = Math.abs(avgGap - 45) * 2 + (avgGap < 20 ? 80 : 0);
-      } else if (gapPref === "60+") {
-        gapPenalty = avgGap < 60 ? (60 - avgGap) * 3 : 0;
-      }
-      const rated = c.map((o) => fac.get(o.s.faculty)?.rating).filter(Boolean);
-      const rating = rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : 0;
-      const early = bl.filter((b) => b.s < 600).length, lastEnd = Math.max(...bl.map((b) => b.e));
-      const seats = Math.min(...c.map((o) => o.s.seats ?? 99));
-      const score = days.size * 60 + (gapPref !== "any" ? gapPenalty * 2 : gaps * 0.5) - rating * 25 + early * 10;
-      return { c, bl, days: days.size, gaps, avgGap, minGap, maxGap, gapCount, rating, early, lastEnd, seats, score };
-    }) };
+        const rated = c.map((o) => fac.get(o.s.faculty)?.rating).filter(Boolean);
+        const rating = rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : 0;
+        const early = bl.filter((b) => b.s < 600).length, lastEnd = Math.max(...bl.map((b) => b.e));
+        const seats = Math.min(...c.map((o) => o.s.seats ?? 99));
+        const score = days.size * 60 + (gapPref !== "any" ? gapPenalty * 2 : gaps * 0.5) - rating * 25 + early * 10;
+        return { c, bl, days: days.size, gaps, avgGap, minGap, maxGap, gapCount, rating, early, lastEnd, seats, score };
+      })
+    };
   }
   let pSort = "best", pDay = "all", pTime = "any", pQ = "", pDept = "", pShow = "all", pFac = "all";
   // The plan's courses for the chosen semester that are actually offered and still owed — set by the planner view,
   // read by its mount so the "Build routines from my plan" button can fill the cart in one tap.
   let planCodes = [];
   // The student's department: the profile's short name, else the code most of their courses start with (CSE101 → CSE).
-  const myDeptOf = (St) => { const d = String(St.profile?.department || "").toUpperCase(); if (/^[A-Z]{2,5}$/.test(d)) return d;
+  const myDeptOf = (St) => {
+    const d = String(St.profile?.department || "").toUpperCase(); if (/^[A-Z]{2,5}$/.test(d)) return d;
     const n = {}; for (const c of [...St.routine, ...St.grades].map((x) => (x.code.match(/^[A-Z]+/) || [""])[0]).filter(Boolean)) n[c] = (n[c] || 0) + 1;
-    return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || ""; };
+    return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+  };
   const LOAD = () => ({ min: S().rules.minCredit || 9, max: S().rules.maxCredit || 15 });
   const fmtUpd = (d) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
   const SORTS = {
@@ -269,26 +293,29 @@ export function install(ctx) {
       const c = O[code], s = c.sections.find((x) => tOK(x) && dOK(x)) || c.sections[0], f = fac.get(s.faculty), added = P.courses.includes(code), saved = (P.saved || []).includes(code);
       const filled = s.capacity ? (s.capacity - (s.seats ?? 0)) / s.capacity : 0;
       const isDone = passed.has(code), isDoing = doing.has(code), ei = cu.byCode.get(code), pre = ei ? ei.needs : [];
+      const pinSec = P.pins?.[code];
+      const prefFac = P.facPref?.[code];
+      const pinBadge = pinSec ? `<span class="pl-pinned-badge">📌 Sec ${esc(pinSec)}</span>` : prefFac ? `<span class="pl-pinned-badge">📌 ${esc(prefFac)}</span>` : "";
       const ewu = ei ? `<div class="pl-ewu">${cu.suggested.has(code) && !isDone && !isDoing ? `<span class="pill green">${icon("sparkle", "sm")} Suggested for ${esc(String(P.sem || "").replace("-", " "))}</span>` : ""}
           <span class="xs">${icon("school", "sm")} EWU semester ${ei.n}${ei.status === "retake" ? " · retake" : ei.status === "behind" ? " · catch up" : ""}</span>
           ${pre.length ? `<span class="xs">Needs ${pre.map((p) => { const ok = passed.has(p) || doing.has(p); return `<b class="${ok ? "ok" : "no"}">${ok ? icon("check", "sm") : ""}${esc(p)}</b>`; }).join(" ")}</span>` : ""}</div>` : "";
       const courseFacs = [...new Set(c.sections.map((x) => x.faculty).filter(Boolean))];
       const facChips = courseFacs.length > 1 ? `<div class="row nowrap mt-xs" style="gap:4px;overflow-x:auto;padding-bottom:2px"><span class="xs muted" style="align-self:center">Faculty:</span>${courseFacs.map((fc) => {
         const active = P.facPref?.[code] === fc;
-        return `<button class="chip xs ${active ? "primary" : ""}" data-course-fac="${esc(code)}|${esc(fc)}" title="Filter by ${esc(ctx.facName(fc))}">${esc(fc)}${active ? " ✓" : ""}</button>`;
+        return `<button class="chip xs ${active ? "primary" : ""}" data-course-fac="${esc(code)}|${esc(fc)}" title="Pin ${esc(ctx.facName(fc))} for ${esc(code)}">${esc(fc)}${active ? " 📌" : ""}</button>`;
       }).join("")}</div>` : "";
       return `<article class="pcard" style="--cc:${ctx.colorFor(code)}"><div class="row nowrap top" style="gap:12px">
         <span class="fac" style="background:${ctx.colorFor(s.faculty || code)}" aria-hidden="true">${esc((s.faculty || code).slice(0, 3))}</span>
-        <div class="grow min0"><div class="row between nowrap"><h3>${esc(code)}</h3><div class="row nowrap" style="gap:6px">${isDone ? '<span class="pill green">Completed</span>' : isDoing ? '<span class="pill purple">In Progress</span>' : rec.has(code) ? '<span class="pill green">Recommended</span>' : filled >= 0.8 ? `<span class="pill red">${icon("flame")} Popular</span>` : ""}<button class="bm" data-save="${esc(code)}" aria-pressed="${saved}" aria-label="${saved ? "Remove bookmark" : "Bookmark"} ${esc(code)}">${icon("bookmark")}</button></div></div>
+        <div class="grow min0"><div class="row between nowrap"><h3>${esc(code)}</h3><div class="row nowrap" style="gap:6px">${pinBadge}${isDone ? '<span class="pill green">Completed</span>' : isDoing ? '<span class="pill purple">In Progress</span>' : rec.has(code) ? '<span class="pill green">Recommended</span>' : filled >= 0.8 ? `<span class="pill red">${icon("flame")} Popular</span>` : ""}<button class="bm" data-save="${esc(code)}" aria-pressed="${saved}" aria-label="${saved ? "Remove bookmark" : "Bookmark"} ${esc(code)}">${icon("bookmark")}</button></div></div>
           <div class="t">${c.title && c.title !== code ? esc(c.title) : ei?.title && ei.title !== code ? `${esc(ei.title)} · ${ei.cr} credits` : `${c.cr} credits${c.crGuess ? " (estimated)" : ""}`}</div>${facChips}${f?.rating ? `<div class="small" style="margin-top:2px"><span style="color:var(--yellow)">★</span> ${f.rating.toFixed(1)} <span class="muted">(${f.reviews || 0})</span></div>` : f?.name ? `<div class="xs">${esc(f.name)}</div>` : ""}${ewu}</div></div>
         <div class="meta"><span>${icon("calendar")} ${esc(ctx.dayIdx(s.days).map((d) => DS[d]).join(", "))} ${ctx.fmt12(s.start)} – ${ctx.fmt12(s.end)}</span><span>${icon("room")} ${esc(s.room || "TBA")}</span>${c.sections.length > 1 ? `<button class="btn sm ghost" data-secs="${esc(code)}" style="padding:0 6px">${c.sections.length} sections ${icon("chevD", "sm")}</button>` : ""}</div>
         <div class="seats">${s.capacity ? `${ctx.bar(100 * filled, filled >= 0.9 ? "red" : "green")}<span><b>${s.capacity - (s.seats ?? 0)}</b> / ${s.capacity} seats</span>` : `<span class="xs grow">${crOf(code)} credits</span>`}
           <button class="btn sm ${added ? "outline" : "primary"}" data-course="${esc(code)}" aria-pressed="${added}">${icon(added ? "check" : "plus")} ${added ? "Added" : "Add"}</button></div>
         <div class="secs" data-secs-of="${esc(code)}" hidden>${c.sections.map((x) => {
-          const pin = P.pins[code] === x.sec;
-          const onRadar = (S().seatRadar || []).some((r) => r.code === code && String(r.sec) === String(x.sec));
-          return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<div class="row nowrap" style="gap:4px"><button class="btn sm icon-only ${onRadar ? "primary" : "ghost"}" data-radar-add="${esc(code)}|${esc(x.sec)}" title="${onRadar ? "Watching on Seat Radar" : "Watch on Seat Radar"}" aria-label="Watch ${esc(code)} Sec ${esc(x.sec)} on Seat Radar">${icon("radar", "sm")}</button><button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div></div>`;
-        }).join("")}</div></article>`;
+        const pin = P.pins[code] === x.sec;
+        const onRadar = (S().seatRadar || []).some((r) => r.code === code && String(r.sec) === String(x.sec));
+        return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<div class="row nowrap" style="gap:4px"><button class="btn sm icon-only ${onRadar ? "primary" : "ghost"}" data-radar-add="${esc(code)}|${esc(x.sec)}" title="${onRadar ? "Watching on Seat Radar" : "Watch on Seat Radar"}" aria-label="Watch ${esc(code)} Sec ${esc(x.sec)} on Seat Radar">${icon("radar", "sm")}</button><button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div></div>`;
+      }).join("")}</div></article>`;
     };
     const crCheck = totalCr < L.min ? `<span class="pill amber">${totalCr} credits: add ${L.min - totalCr} more</span>` : totalCr > L.max ? `<span class="pill red">${totalCr} credits: ${totalCr - L.max} over</span>` : `<span class="pill green">${totalCr} credits</span>`;
     // Your plan's courses for this semester, as offered codes, not yet done or in progress (ENG101 ↔ ENG7101).
@@ -356,9 +383,20 @@ export function install(ctx) {
     $$("[data-course-fac]", el).forEach((b) => b.addEventListener("click", () => {
       const [c, f] = b.dataset.courseFac.split("|");
       P.facPref = P.facPref || {};
-      if (P.facPref[c] === f) delete P.facPref[c];
-      else P.facPref[c] = f;
-      delete P.pins[c];
+      if (P.facPref[c] === f) {
+        delete P.facPref[c];
+        toast("Faculty unpinned", "info", `Removed faculty preference for ${c}.`);
+      } else {
+        P.facPref[c] = f;
+        if (!P.courses.includes(c)) {
+          const totalCr = P.courses.reduce((a, x) => a + crOf(x), 0);
+          if (totalCr + crOf(c) <= LOAD().max) {
+            P.courses.push(c);
+          }
+        }
+        delete P.pins[c];
+        toast("Faculty pinned!", "success", `Pinned ${f} (${ctx.facName(f)}) for ${c}.`);
+      }
       upd();
     }));
     $("#pl-reload-data", el)?.addEventListener("click", () => { ctx.plannerSem().then((sem) => ctx.loadOffered(sem)); });
@@ -376,28 +414,94 @@ export function install(ctx) {
       else toast("Nothing to add yet", "info", "None of your plan's courses for this semester are in the list. Sync the offered courses, or change your plan.");
     });
   };
+  const EWU_SLOTS = ["08:30-10:00", "10:10-11:40", "11:50-13:20", "13:30-15:00", "15:10-16:40", "16:50-18:20"];
+  const EWU_SLOT_LABELS = {
+    "08:30-10:00": "08:30 – 10:00 AM (1st Morning)",
+    "10:10-11:40": "10:10 – 11:40 AM (2nd Morning)",
+    "11:50-13:20": "11:50 AM – 01:20 PM (Midday)",
+    "13:30-15:00": "01:30 – 03:00 PM (Afternoon)",
+    "15:10-16:40": "03:10 – 04:40 PM (Late Afternoon)",
+    "16:50-18:20": "04:50 – 06:20 PM (Evening)"
+  };
+
   function filterSheet() {
     const F = S().planner.filters;
-    openModal(modalHead("Filter Courses") + `<div class="stack">
-      <label class="row small"><input type="checkbox" class="check" id="f-full" ${F.hideFull ? "checked" : ""}> Hide full sections</label>
-      <label class="row small"><input type="checkbox" class="check" id="f-early" ${F.noEarly ? "checked" : ""}> No classes before 10:00 AM</label>
-      <label class="field mt-s"><b class="small">Gap between classes</b>
-        <select class="select sm block" id="f-gap">
-          <option value="any" ${F.gapPref === "any" || !F.gapPref ? "selected" : ""}>Any gap (flexible)</option>
-          <option value="back-to-back" ${F.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (no gaps, 0–15m)</option>
-          <option value="15-30" ${F.gapPref === "15-30" ? "selected" : ""}>Short break (15–30 min)</option>
-          <option value="30-60" ${F.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60 min)</option>
-          <option value="60+" ${F.gapPref === "60+" ? "selected" : ""}>Long break (60+ min)</option>
-        </select>
-      </label>
-      <div><b class="small">Days off</b><div class="row mt-s">${[6, 0, 1, 2, 3, 4].map((d) => `<button class="chip" data-off="${d}" aria-pressed="${F.daysOff.includes(d)}">${DS[d]}</button>`).join("")}</div></div>
-      <p class="xs">Filters apply to sections you haven't pinned. Your advising rules (max courses per day) are always applied.</p>
+    F.avoidSlots = F.avoidSlots || [];
+    openModal(modalHead("Filter Courses & Routine") + `<div class="stack" style="gap:14px">
+      <div class="stack" style="gap:6px">
+        <label class="row small"><input type="checkbox" class="check" id="f-full" ${F.hideFull ? "checked" : ""}> Hide full sections (0 seats left)</label>
+        <label class="row small"><input type="checkbox" class="check" id="f-early" ${F.noEarly ? "checked" : ""}> No morning classes before 10:00 AM</label>
+      </div>
+
+      <div class="field">
+        <b class="small" style="display:block;margin-bottom:6px">🚫 Avoid Specific Time Slots</b>
+        <div class="row wrap" style="gap:6px">
+          ${EWU_SLOTS.map((s) => {
+            const avoided = F.avoidSlots.includes(s);
+            return `<button type="button" class="pl-slot-chip ${avoided ? "avoided" : ""}" data-avoid-slot="${s}" aria-pressed="${avoided}">${avoided ? icon("x", "xs") : icon("clock", "xs")} ${esc(EWU_SLOT_LABELS[s] || s)}</button>`;
+          }).join("")}
+        </div>
+        <p class="xs muted mt-xs">Routines will avoid any class scheduled during selected slots.</p>
+      </div>
+
+      <div class="grid g2" style="gap:10px">
+        <label class="field"><b class="small">Max Classes per Day</b>
+          <select class="select sm block" id="f-max-day">
+            <option value="0" ${!F.maxPerDay ? "selected" : ""}>No limit (EWU default)</option>
+            <option value="1" ${F.maxPerDay === 1 ? "selected" : ""}>Max 1 class/day</option>
+            <option value="2" ${F.maxPerDay === 2 ? "selected" : ""}>Max 2 classes/day (Relaxed)</option>
+            <option value="3" ${F.maxPerDay === 3 ? "selected" : ""}>Max 3 classes/day (Recommended)</option>
+            <option value="4" ${F.maxPerDay === 4 ? "selected" : ""}>Max 4 classes/day</option>
+          </select>
+        </label>
+        <label class="field"><b class="small">Class Gap Preference</b>
+          <select class="select sm block" id="f-gap">
+            <option value="any" ${F.gapPref === "any" || !F.gapPref ? "selected" : ""}>Any gap (flexible)</option>
+            <option value="back-to-back" ${F.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (0–15m)</option>
+            <option value="15-30" ${F.gapPref === "15-30" ? "selected" : ""}>Short break (15–30 min)</option>
+            <option value="30-60" ${F.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60 min)</option>
+            <option value="60+" ${F.gapPref === "60+" ? "selected" : ""}>Long break (60+ min)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="grid g2" style="gap:10px">
+        <label class="field"><b class="small">Earliest Class Start</b>
+          <select class="select sm block" id="f-early-start">
+            <option value="" ${!F.earliestStart ? "selected" : ""}>Any time (from 08:30)</option>
+            <option value="08:30" ${F.earliestStart === "08:30" ? "selected" : ""}>08:30 AM</option>
+            <option value="10:10" ${F.earliestStart === "10:10" ? "selected" : ""}>10:10 AM</option>
+            <option value="11:50" ${F.earliestStart === "11:50" ? "selected" : ""}>11:50 AM</option>
+            <option value="13:30" ${F.earliestStart === "13:30" ? "selected" : ""}>01:30 PM</option>
+          </select>
+        </label>
+        <label class="field"><b class="small">Latest Class Finish</b>
+          <select class="select sm block" id="f-late-end">
+            <option value="" ${!F.latestEnd ? "selected" : ""}>Any time (up to 18:20)</option>
+            <option value="13:20" ${F.latestEnd === "13:20" ? "selected" : ""}>By 01:20 PM</option>
+            <option value="15:00" ${F.latestEnd === "15:00" ? "selected" : ""}>By 03:00 PM</option>
+            <option value="16:40" ${F.latestEnd === "16:40" ? "selected" : ""}>By 04:40 PM</option>
+            <option value="18:20" ${F.latestEnd === "18:20" ? "selected" : ""}>By 06:20 PM</option>
+          </select>
+        </label>
+      </div>
+
+      <div><b class="small">Preferred Days Off</b><div class="row wrap mt-s" style="gap:6px">${[6, 0, 1, 2, 3, 4].map((d) => `<button class="chip" data-off="${d}" aria-pressed="${F.daysOff.includes(d)}">${DS[d]}</button>`).join("")}</div></div>
+      <p class="xs muted">Pinned sections or faculty override automatic filters. Your advising rules are always respected.</p>
       <button class="btn primary block" id="f-apply">Apply Filters</button></div>`, (m) => {
       $$("[data-off]", m).forEach((b) => b.addEventListener("click", () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true")));
+      $$("[data-avoid-slot]", m).forEach((b) => b.addEventListener("click", () => {
+        b.classList.toggle("avoided");
+        b.setAttribute("aria-pressed", b.classList.contains("avoided") ? "true" : "false");
+      }));
       $("#f-apply", m).addEventListener("click", () => {
         F.hideFull = $("#f-full", m).checked;
         F.noEarly = $("#f-early", m).checked;
         F.gapPref = $("#f-gap", m).value;
+        F.maxPerDay = Number($("#f-max-day", m).value) || 0;
+        F.earliestStart = $("#f-early-start", m).value || "";
+        F.latestEnd = $("#f-late-end", m).value || "";
+        F.avoidSlots = $$('[data-avoid-slot].avoided', m).map((b) => b.dataset.avoidSlot);
         F.daysOff = $$('[data-off][aria-pressed="true"]', m).map((b) => Number(b.dataset.off));
         ctx.save();
         closeModal();
@@ -415,39 +519,153 @@ export function install(ctx) {
   }
   pages.plan = () => {
     const P = S().planner, O = ctx.offered();
+    P.pins = P.pins || {};
+    P.facPref = P.facPref || {};
+    P.filters = P.filters || {};
+    P.filters.avoidSlots = P.filters.avoidSlots || [];
     const { combos, blocked } = P.courses.length ? generateCombos() : { combos: [], blocked: [] };
     const best = combos.slice().sort(SORTS.best)[0];
     const totalCr = P.courses.reduce((a, c) => a + crOf(c), 0);
-    const pinnedBlocks = P.courses.flatMap((c) => { const s = O[c]?.sections.find((x) => x.sec === P.pins[c]); return s ? ctx.sectionBlocks(c, s) : []; });
+    const pinnedBlocks = P.courses.flatMap((c) => { const s = O[c]?.sections.find((x) => String(x.sec) === String(P.pins[c])); return s ? ctx.sectionBlocks(c, s) : []; });
     return `${ctx.subHead("Selected Courses", `${esc(P.sem || P.offeredSem || "Next semester")} · ${P.courses.length} Courses`, "#/planner", P.courses.length ? `<button class="btn ghost sm" id="pl-clear">Clear All</button>` : "")}
       <div style="max-width:860px;margin:0 auto">
-      ${P.courses.length ? P.courses.map((c) => { const s = O[c]?.sections.find((x) => x.sec === P.pins[c]); return `<div class="selrow" style="--cc:${ctx.colorFor(c)}"><span class="grip">${icon("grip", "sm")}</span><span class="bar5"></span><div class="min0 row nowrap" style="gap:14px"><b style="min-width:76px">${esc(c)}</b><div class="min0"><b style="font-weight:500;display:block" class="ellipsis">${esc(O[c]?.title || "")}</b><span class="xs">${s ? `Sec ${esc(s.sec)} · ${esc(ctx.dayIdx(s.days).map((d) => DS[d]).join(", "))} ${ctx.fmt12(s.start)} – ${ctx.fmt12(s.end)} · ${esc(s.room || "")}` : `Any of ${O[c]?.sections.length || 0} sections · ${crOf(c)} credits`}</span></div></div><button class="btn sm icon-only ghost" data-rm="${esc(c)}" aria-label="Remove ${esc(c)}">${icon("trash")}</button></div>`; }).join("")
+      ${P.courses.length ? P.courses.map((c) => {
+        const pinSec = P.pins[c];
+        const prefFac = P.facPref?.[c];
+        const secs = O[c]?.sections || [];
+        const courseFacs = [...new Set(secs.map((x) => x.faculty).filter(Boolean))];
+        return `<div class="selrow" style="--cc:${ctx.colorFor(c)};display:flex;flex-direction:column;gap:8px">
+          <div class="row between nowrap" style="gap:10px;align-items:center;width:100%">
+            <div class="min0 row nowrap" style="gap:10px;align-items:center">
+              <span class="bar5"></span>
+              <b style="min-width:76px;font-size:15px">${esc(c)}</b>
+              <div class="min0">
+                <b style="font-weight:600;display:block" class="ellipsis">${esc(O[c]?.title || "")}</b>
+                <span class="xs muted">${crOf(c)} credits · ${secs.length} sections offered</span>
+              </div>
+            </div>
+            <button class="btn sm icon-only ghost" data-rm="${esc(c)}" aria-label="Remove ${esc(c)}">${icon("trash")}</button>
+          </div>
+          <div class="row wrap" style="gap:8px;padding-left:14px;align-items:center">
+            <label class="xs muted" style="display:inline-flex;align-items:center;gap:4px">
+              <span>Pin Sec:</span>
+              <select class="select xs" data-sel-pin="${esc(c)}" aria-label="Pin section for ${esc(c)}" style="padding:2px 8px;font-size:12px">
+                <option value="">Any Section</option>
+                ${secs.map((x) => `<option value="${esc(x.sec)}" ${String(pinSec) === String(x.sec) ? "selected" : ""}>Sec ${esc(x.sec)} · ${esc(ctx.facName(x.faculty))} (${esc(x.days)} ${ctx.fmt12(x.start)})</option>`).join("")}
+              </select>
+            </label>
+            ${courseFacs.length > 1 ? `
+            <label class="xs muted" style="display:inline-flex;align-items:center;gap:4px">
+              <span>Pin Faculty:</span>
+              <select class="select xs" data-sel-fac="${esc(c)}" aria-label="Preferred faculty for ${esc(c)}" style="padding:2px 8px;font-size:12px">
+                <option value="">Any Faculty</option>
+                ${courseFacs.map((fc) => `<option value="${esc(fc)}" ${prefFac === fc ? "selected" : ""}>${esc(fc)} · ${esc(ctx.facName(fc))}</option>`).join("")}
+              </select>
+            </label>` : ""}
+            ${pinSec ? `<button class="btn xxs ghost" data-unpin="${esc(c)}" style="color:var(--error-t)">${icon("x", "xs")} Unpin Sec</button>` : prefFac ? `<button class="btn xxs ghost" data-unpin-fac="${esc(c)}" style="color:var(--error-t)">${icon("x", "xs")} Reset Fac</button>` : ""}
+          </div>
+        </div>`;
+      }).join("")
         : `<div class="card">${ctx.empty("icon:calcheck", "No courses selected", "Go back and add the courses you want next semester.", `<a class="btn primary" href="#/planner">Browse courses</a>`)}</div>`}
       ${P.courses.length ? `
-      <div class="card mt-s" style="padding:10px 14px">
-        <div class="row between nowrap" style="gap:10px;align-items:center">
-          <label for="pl-gap" class="small bold" style="white-space:nowrap">Gap between classes:</label>
-          <select class="select sm grow" id="pl-gap" aria-label="Preferred gap between classes">
-            <option value="any" ${P.filters.gapPref === "any" || !P.filters.gapPref ? "selected" : ""}>Any gap (flexible)</option>
-            <option value="back-to-back" ${P.filters.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (no gaps, 0–15m)</option>
-            <option value="15-30" ${P.filters.gapPref === "15-30" ? "selected" : ""}>Short break (15–30m)</option>
-            <option value="30-60" ${P.filters.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60m)</option>
-            <option value="60+" ${P.filters.gapPref === "60+" ? "selected" : ""}>Long break (60m+)</option>
-          </select>
+      <section class="card mt-s" style="padding:14px">
+        <div class="card-h" style="margin-bottom:10px">
+          <h2>Routine Preferences &amp; Schedule Limits</h2>
+          <span class="pill purple">Personalize</span>
         </div>
-      </div>
+        <div class="grid g2" style="gap:10px;margin-bottom:10px">
+          <div>
+            <label for="pl-gap" class="small bold" style="display:block;margin-bottom:4px">Break between classes:</label>
+            <select class="select sm block" id="pl-gap" aria-label="Preferred gap between classes">
+              <option value="any" ${P.filters.gapPref === "any" || !P.filters.gapPref ? "selected" : ""}>Any gap (flexible)</option>
+              <option value="back-to-back" ${P.filters.gapPref === "back-to-back" ? "selected" : ""}>Back-to-back (0–15 min)</option>
+              <option value="15-30" ${P.filters.gapPref === "15-30" ? "selected" : ""}>Short break (15–30 min)</option>
+              <option value="30-60" ${P.filters.gapPref === "30-60" ? "selected" : ""}>Medium break (30–60 min)</option>
+              <option value="60+" ${P.filters.gapPref === "60+" ? "selected" : ""}>Long break (60+ min)</option>
+            </select>
+          </div>
+          <div>
+            <label for="pl-max-day" class="small bold" style="display:block;margin-bottom:4px">Max classes per day:</label>
+            <select class="select sm block" id="pl-max-day" aria-label="Max classes per day">
+              <option value="0" ${!P.filters.maxPerDay ? "selected" : ""}>No limit (EWU default)</option>
+              <option value="1" ${P.filters.maxPerDay === 1 ? "selected" : ""}>Max 1 class/day</option>
+              <option value="2" ${P.filters.maxPerDay === 2 ? "selected" : ""}>Max 2 classes/day (Relaxed)</option>
+              <option value="3" ${P.filters.maxPerDay === 3 ? "selected" : ""}>Max 3 classes/day (Recommended)</option>
+              <option value="4" ${P.filters.maxPerDay === 4 ? "selected" : ""}>Max 4 classes/day</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid g2" style="gap:10px;margin-bottom:12px">
+          <div>
+            <label for="pl-earliest" class="small bold" style="display:block;margin-bottom:4px">Earliest class start:</label>
+            <select class="select sm block" id="pl-earliest" aria-label="Earliest start">
+              <option value="" ${!P.filters.earliestStart ? "selected" : ""}>Any time (from 08:30)</option>
+              <option value="08:30" ${P.filters.earliestStart === "08:30" ? "selected" : ""}>08:30 AM</option>
+              <option value="10:10" ${P.filters.earliestStart === "10:10" ? "selected" : ""}>10:10 AM</option>
+              <option value="11:50" ${P.filters.earliestStart === "11:50" ? "selected" : ""}>11:50 AM</option>
+              <option value="13:30" ${P.filters.earliestStart === "13:30" ? "selected" : ""}>01:30 PM</option>
+            </select>
+          </div>
+          <div>
+            <label for="pl-latest" class="small bold" style="display:block;margin-bottom:4px">Latest class finish:</label>
+            <select class="select sm block" id="pl-latest" aria-label="Latest finish">
+              <option value="" ${!P.filters.latestEnd ? "selected" : ""}>Any time (up to 18:20)</option>
+              <option value="13:20" ${P.filters.latestEnd === "13:20" ? "selected" : ""}>By 01:20 PM</option>
+              <option value="15:00" ${P.filters.latestEnd === "15:00" ? "selected" : ""}>By 03:00 PM</option>
+              <option value="16:40" ${P.filters.latestEnd === "16:40" ? "selected" : ""}>By 04:40 PM</option>
+              <option value="18:20" ${P.filters.latestEnd === "18:20" ? "selected" : ""}>By 06:20 PM</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <b class="small" style="display:block;margin-bottom:6px">🚫 Avoid specific time slots:</b>
+          <div class="row wrap" style="gap:6px">
+            ${EWU_SLOTS.map((s) => {
+              const avoided = (P.filters.avoidSlots || []).includes(s);
+              return `<button type="button" class="pl-slot-chip ${avoided ? "avoided" : ""}" data-plan-avoid="${s}">${avoided ? icon("x", "xs") : icon("clock", "xs")} ${esc(s)}</button>`;
+            }).join("")}
+          </div>
+        </div>
+      </section>
       <button class="btn primary lg block mt" id="pl-find" ${combos.length ? "" : "disabled"}>${icon("sparkle")} Find Best Combination</button>
       <div class="card mt"><div class="card-h"><h2>Schedule Preview</h2><span class="pill">${best ? "Best option" : "Pinned sections"}</span></div>${miniCal(best ? best.bl : pinnedBlocks)}</div>
       ${combos.length ? `<div class="alert green mt"><span class="a-ic">${icon("check")}</span><div><b>No class clashes found!</b><p>${P.courses.length} courses · ${totalCr} credits · ${combos.length >= 3000 ? "3000+" : combos.length} possible routines</p></div></div>`
-        : `<div class="alert red mt"><span class="a-ic">${icon("x")}</span><div><b>${blocked.length ? `No section of ${blocked.map(esc).join(", ")} fits` : "Every combination clashes"}</b><p>${blocked.length ? "Relax a filter or unpin a section." : `Remove a course or a pin${S().rules.maxPerDay ? `, or check the ${S().rules.maxPerDay}-courses-per-day rule` : ""}.`}</p></div></div>`}
+          : `<div class="alert red mt"><span class="a-ic">${icon("x")}</span><div><b>${blocked.length ? `No section of ${blocked.map(esc).join(", ")} fits` : "Every combination clashes"}</b><p>${blocked.length ? "Relax a filter or unpin a section." : `Remove a course or a pin, or check the max-classes-per-day rule.`}</p></div></div>`}
       <button class="btn primary lg block mt" id="pl-save" ${best ? "" : "disabled"}>Review &amp; Save ${icon("arrow")}</button>` : ""}</div>`;
   };
   pages.plan.mount = (el) => {
     const P = S().planner;
-    $$("[data-rm]", el).forEach((b) => b.addEventListener("click", () => { P.courses = P.courses.filter((c) => c !== b.dataset.rm); delete P.pins[b.dataset.rm]; ctx.save(); ctx.rerender(); }));
+    P.filters = P.filters || {};
+    P.filters.avoidSlots = P.filters.avoidSlots || [];
+    $$("[data-rm]", el).forEach((b) => b.addEventListener("click", () => { P.courses = P.courses.filter((c) => c !== b.dataset.rm); delete P.pins[b.dataset.rm]; delete P.facPref?.[b.dataset.rm]; ctx.save(); ctx.rerender(); }));
+    $$("[data-sel-pin]", el).forEach((sel) => sel.addEventListener("change", () => {
+      const c = sel.dataset.selPin, v = sel.value;
+      if (v) { P.pins[c] = v; delete P.facPref?.[c]; } else delete P.pins[c];
+      ctx.save(); ctx.rerender();
+    }));
+    $$("[data-sel-fac]", el).forEach((sel) => sel.addEventListener("change", () => {
+      const c = sel.dataset.selFac, v = sel.value;
+      P.facPref = P.facPref || {};
+      if (v) { P.facPref[c] = v; delete P.pins[c]; } else delete P.facPref[c];
+      ctx.save(); ctx.rerender();
+    }));
+    $$("[data-unpin]", el).forEach((b) => b.addEventListener("click", () => { delete P.pins[b.dataset.unpin]; ctx.save(); ctx.rerender(); }));
+    $$("[data-unpin-fac]", el).forEach((b) => b.addEventListener("click", () => { delete P.facPref?.[b.dataset.unpinFac]; ctx.save(); ctx.rerender(); }));
     $("#pl-gap", el)?.addEventListener("change", (e) => { P.filters.gapPref = e.target.value; ctx.save(); ctx.rerender(); });
+    $("#pl-max-day", el)?.addEventListener("change", (e) => { P.filters.maxPerDay = Number(e.target.value) || 0; ctx.save(); ctx.rerender(); });
+    $("#pl-earliest", el)?.addEventListener("change", (e) => { P.filters.earliestStart = e.target.value; ctx.save(); ctx.rerender(); });
+    $("#pl-latest", el)?.addEventListener("change", (e) => { P.filters.latestEnd = e.target.value; ctx.save(); ctx.rerender(); });
+    $$("[data-plan-avoid]", el).forEach((b) => b.addEventListener("click", () => {
+      const s = b.dataset.planAvoid;
+      const idx = P.filters.avoidSlots.indexOf(s);
+      if (idx >= 0) P.filters.avoidSlots.splice(idx, 1);
+      else P.filters.avoidSlots.push(s);
+      ctx.save(); ctx.rerender();
+    }));
     const on = (s, fn) => { const b = $(s, el); b && b.addEventListener("click", fn); };
-    on("#pl-clear", () => confirmModal("Clear all courses?", "Your selected courses and pinned sections will be removed.", "Clear All", () => { P.courses = []; P.pins = {}; ctx.save(); ctx.rerender(); }, true));
+    on("#pl-clear", () => confirmModal("Clear all courses?", "Your selected courses and pinned sections will be removed.", "Clear All", () => { P.courses = []; P.pins = {}; P.facPref = {}; ctx.save(); ctx.rerender(); }, true));
     on("#pl-find", () => ctx.go("#/combos"));
     on("#pl-save", () => applyCombo(generateCombos().combos.sort(SORTS.best)[0]));
   };
@@ -672,14 +890,22 @@ export function install(ctx) {
     on("#w-add", () => { wRows.push({ code: "", title: "", cr: 3, g: "A" }); ctx.rerender(); setTimeout(() => $$("[data-wcode]").pop()?.focus()); });
     on("#w-save", () => { S().plans.whatif = wRows.map((r) => ({ ...r })); ctx.save(); toast("Plan saved", "success", "Your predicted grades are saved."); });
     const tcg = $("#t-cg", el);
-    if (tcg) { const calc = () => { const { points, credits } = ctx.cgpaOf(S().grades), t = Number(tcg.value), n = Number($("#t-cr", el).value), need = (t * (credits + n) - points) / n, g = ctx.GRADES.slice().reverse().find((x) => x.p >= need);
-      $("#t-out", el).innerHTML = !n ? "" : need > 4 ? `<div class="alert red"><span class="a-ic">${icon("x")}</span><div><b>Not reachable in ${n} credits</b><p>You'd need ${need.toFixed(2)}. Spread it over more semesters.</p></div></div>` : need <= 0 ? `<div class="alert green"><span class="a-ic">${icon("check")}</span><div><b>Already there</b><p>Keep it up!</p></div></div>` : `<div class="alert purple"><span class="a-ic">${icon("target")}</span><div><b>You need a term GPA of ${need.toFixed(2)}</b><p>About ${g ? g.g : "A+"} on average across ${n} credits.</p></div></div>`; };
-      tcg.addEventListener("input", calc); $("#t-cr", el).addEventListener("input", calc); calc(); }
+    if (tcg) {
+      const calc = () => {
+        const { points, credits } = ctx.cgpaOf(S().grades), t = Number(tcg.value), n = Number($("#t-cr", el).value), need = (t * (credits + n) - points) / n, g = ctx.GRADES.slice().reverse().find((x) => x.p >= need);
+        $("#t-out", el).innerHTML = !n ? "" : need > 4 ? `<div class="alert red"><span class="a-ic">${icon("x")}</span><div><b>Not reachable in ${n} credits</b><p>You'd need ${need.toFixed(2)}. Spread it over more semesters.</p></div></div>` : need <= 0 ? `<div class="alert green"><span class="a-ic">${icon("check")}</span><div><b>Already there</b><p>Keep it up!</p></div></div>` : `<div class="alert purple"><span class="a-ic">${icon("target")}</span><div><b>You need a term GPA of ${need.toFixed(2)}</b><p>About ${g ? g.g : "A+"} on average across ${n} credits.</p></div></div>`;
+      };
+      tcg.addEventListener("input", calc); $("#t-cr", el).addEventListener("input", calc); calc();
+    }
     const cp = $("#cp-cr", el);
-    if (cp) { const calc = () => { const St = S(), total = St.profile?.creditsTotal || 140, done = Math.max(ctx.cgpaOf(St.grades).earned, St.profile?.creditsDone || 0), n = Number(cp.value), sems = n ? Math.ceil(Math.max(0, total - done) / n) : 0;
-      let sem = St.routineSem || ctx.currentSemester(); const order = ["Spring", "Summer", "Fall"]; for (let i = 0; i < sems; i++) { const [t, y] = sem.split("-"); const k = order.indexOf(t); sem = k === 2 ? `Spring-${Number(y) + 1}` : `${order[k + 1]}-${y}`; }
-      $("#cp-out", el).innerHTML = `<div class="alert purple"><span class="a-ic">${icon("cap")}</span><div><b>${sems} more semester${sems === 1 ? "" : "s"}</b><p>${sems ? `At ${n} credits per semester you could finish around ${esc(sem.replace("-", " "))}.` : "You've completed your required credits!"}</p></div></div>`; };
-      cp.addEventListener("input", calc); calc(); }
+    if (cp) {
+      const calc = () => {
+        const St = S(), total = St.profile?.creditsTotal || 140, done = Math.max(ctx.cgpaOf(St.grades).earned, St.profile?.creditsDone || 0), n = Number(cp.value), sems = n ? Math.ceil(Math.max(0, total - done) / n) : 0;
+        let sem = St.routineSem || ctx.currentSemester(); const order = ["Spring", "Summer", "Fall"]; for (let i = 0; i < sems; i++) { const [t, y] = sem.split("-"); const k = order.indexOf(t); sem = k === 2 ? `Spring-${Number(y) + 1}` : `${order[k + 1]}-${y}`; }
+        $("#cp-out", el).innerHTML = `<div class="alert purple"><span class="a-ic">${icon("cap")}</span><div><b>${sems} more semester${sems === 1 ? "" : "s"}</b><p>${sems ? `At ${n} credits per semester you could finish around ${esc(sem.replace("-", " "))}.` : "You've completed your required credits!"}</p></div></div>`;
+      };
+      cp.addEventListener("input", calc); calc();
+    }
   };
 
   /* ═════════════ MARKS & ATTENDANCE ESTIMATOR ═════════════ */
@@ -753,8 +979,8 @@ export function install(ctx) {
     const filt = (t) => tTab === "All" || (tTab === "Assignments" ? ["Assignment", "Lab", "Presentation", "Quiz", "Other"].includes(t.type) : tTab === "Exams" ? t.type === "Exam" : tTab === "Fees" ? t.type === "Fees" : t.type === "Advising");
     const open = St.tasks.filter((t) => !t.done).concat(feeItems).filter(filt).sort((a, b) => new Date(a.due) - new Date(b.due));
     const groups = [["Today", now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }), open.filter((t) => new Date(t.due) <= endToday)],
-      ["This Week", `${now.getDate()} – ${endWeek.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`, open.filter((t) => new Date(t.due) > endToday && new Date(t.due) <= endWeek)],
-      ["Later", `After ${endWeek.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`, open.filter((t) => new Date(t.due) > endWeek)]];
+    ["This Week", `${now.getDate()} – ${endWeek.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`, open.filter((t) => new Date(t.due) > endToday && new Date(t.due) <= endWeek)],
+    ["Later", `After ${endWeek.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`, open.filter((t) => new Date(t.due) > endWeek)]];
     const done = St.tasks.filter((t) => t.done);
     return `${ctx.head("Deadlines", "Stay on track, never miss a deadline.", `<button class="btn primary" id="t-add">${icon("plus")} Add</button>`, ctx.art("mascot-laptop", "Plan today,<br>Stress less<br>tomorrow!"))}
       ${ctx.seg(["All", "Assignments", "Exams", "Fees", "Advising"].map((x) => [x, x]), tTab, "data-tt")}
@@ -815,8 +1041,10 @@ export function install(ctx) {
     return `<section class="card mt"><div class="card-h"><h2><span class="itile sm blue">${icon("receipt")}</span> Accounts ledger</h2><span class="xs">From the portal · ${ctx.fmtDate(L.at || new Date())}</span></div>
       <div class="led-stats">${[["Billed", L.billed, ""], ["Paid", L.paid, "ok"], ["Waivers & scholarships", L.waiver, "mut"], ["Still due", L.due, L.due > 0 ? "bad" : "ok"]].map(([l, v, c]) => `<div class="${c}"><span>${l}</span><b class="num">${ctx.fmtMoney(v)}</b></div>`).join("")}</div>
       <div class="viz mt" data-viz="bars"><svg viewBox="0 0 ${w} ${H}" role="img" aria-label="Billed and paid per semester"><line class="base" x1="${Lp}" x2="${w - R}" y1="${H - B}" y2="${H - B}"/>
-        ${items.map((x, i) => { const cx = Lp + gw * (i + 0.5); return `${bar(cx - bw / 2 - 1, x.billed, "")}${bar(cx + bw / 2 + 1, x.paid + x.waiver, "s2")}<text class="ax" x="${cx}" y="${H - 9}" text-anchor="middle">${esc(x.sem.replace(/^(\w{2})\w*-(\d{2})(\d{2})$/, "$1 $3"))}</text>
-          <rect class="hit" x="${cx - gw / 2}" y="0" width="${gw}" height="${H}" data-x="${cx}" data-tip="${esc(`${x.sem}: billed ${ctx.fmtMoney(x.billed)}, paid ${ctx.fmtMoney(x.paid)}${x.waiver ? `, waived ${ctx.fmtMoney(x.waiver)}` : ""}`)}"/><text class="dl" x="${cx - bw / 2 - 1}" y="${H - B - h(x.billed) - 5}" text-anchor="middle" style="font-size:11px">${k(x.billed)}</text>`; }).join("")}
+        ${items.map((x, i) => {
+      const cx = Lp + gw * (i + 0.5); return `${bar(cx - bw / 2 - 1, x.billed, "")}${bar(cx + bw / 2 + 1, x.paid + x.waiver, "s2")}<text class="ax" x="${cx}" y="${H - 9}" text-anchor="middle">${esc(x.sem.replace(/^(\w{2})\w*-(\d{2})(\d{2})$/, "$1 $3"))}</text>
+          <rect class="hit" x="${cx - gw / 2}" y="0" width="${gw}" height="${H}" data-x="${cx}" data-tip="${esc(`${x.sem}: billed ${ctx.fmtMoney(x.billed)}, paid ${ctx.fmtMoney(x.paid)}${x.waiver ? `, waived ${ctx.fmtMoney(x.waiver)}` : ""}`)}"/><text class="dl" x="${cx - bw / 2 - 1}" y="${H - B - h(x.billed) - 5}" text-anchor="middle" style="font-size:11px">${k(x.billed)}</text>`;
+    }).join("")}
       </svg><div class="tip" hidden></div></div><div class="legend"><span><i class="sw s1"></i>Billed</span><span><i class="sw s2"></i>Paid + waivers</span></div></section>`;
   }
   pages.fees = () => {
@@ -833,9 +1061,11 @@ export function install(ctx) {
       ${next && ctx.daysUntil(next.due) <= 7 ? `<a class="alert red mt" href="#/fee"><span class="a-ic">${icon("alertc")}</span><div class="grow"><b>Due in ${ctx.daysUntil(next.due)} day${ctx.daysUntil(next.due) === 1 ? "" : "s"}</b><p>Pay ${ctx.fmtMoney(next.amount)} before ${ctx.fmtDate(next.due)}${next.late ? "" : " to avoid late fees"}.</p></div>${icon("chevR")}</a>` : ""}
       <section class="card mt"><div class="card-h"><h2>Paid so far</h2><span class="pill">${Math.round((100 * paid) / Math.max(1, regular.amount))}%</span></div>${pieHtml([{ label: "Paid", value: paid, color: "#16a34a" }, { label: "Remaining", value: Math.max(0, regular.amount - paid), color: "#e5e7eb" }], { center: ctx.fmtMoney(paid), sub: "paid", fmt: ctx.fmtMoney, aria: "Paid versus remaining this semester" })}${insts.length > 1 ? barsHtml(insts.map((p) => ({ label: ctx.fmtDate(p.due).split(" ").slice(0, 2).join(" "), value: p.amount, color: p.paid || St.paid[p.due] ? "#16a34a" : undefined, title: `${p.label || "Installment"}: ${ctx.fmtMoney(p.amount)}` })), { aria: "Amount per installment", fmt: ctx.fmtMoney }) : ""}</section>
       <div class="section-h"><h2>Payment Deadlines</h2><button class="btn sm outline" id="f-hist">${icon("receipt")} Payment History</button></div>
-      ${sched.map((p, i) => { const d = ctx.daysUntil(p.due), isPaid = !!St.paid[p.due] || !!p.paid, cur = next && next.due === p.due; return `<div class="inst ${cur ? "due" : ""}"><span class="n ${isPaid ? "ok" : ""}">${isPaid ? icon("check", "sm") : i + 1}</span>
+      ${sched.map((p, i) => {
+      const d = ctx.daysUntil(p.due), isPaid = !!St.paid[p.due] || !!p.paid, cur = next && next.due === p.due; return `<div class="inst ${cur ? "due" : ""}"><span class="n ${isPaid ? "ok" : ""}">${isPaid ? icon("check", "sm") : i + 1}</span>
         <div class="min0"><div class="row" style="gap:8px"><b>${esc(p.label || (p.late ? `With late fee ${i}` : "Regular deadline"))}</b>${isPaid ? '<span class="pill green">Paid</span>' : d < 0 ? '<span class="pill">Passed</span>' : cur ? `<span class="pill red">Due in ${d} day${d === 1 ? "" : "s"}</span>` : ""}</div><span class="xs">Amount</span><div><b class="num">${ctx.fmtMoney(p.amount)}</b>${i ? ` <span class="xs">(+${ctx.fmtMoney(p.amount - sched[0].amount)} late fee)</span>` : ""}</div></div>
-        <div style="text-align:right"><span class="xs">Due Date</span><div class="small"><b>${ctx.fmtDate(p.due)}</b></div>${!p.late ? `<button class="btn sm ${isPaid ? "neutral" : "primary"} mt-s" data-paid="${p.due}">${isPaid ? "Mark unpaid" : `${icon("check")} Mark as paid`}</button>` : ""}</div></div>`; }).join("")}
+        <div style="text-align:right"><span class="xs">Due Date</span><div class="small"><b>${ctx.fmtDate(p.due)}</b></div>${!p.late ? `<button class="btn sm ${isPaid ? "neutral" : "primary"} mt-s" data-paid="${p.due}">${isPaid ? "Mark unpaid" : `${icon("check")} Mark as paid`}</button>` : ""}</div></div>`;
+    }).join("")}
       ${feeRows().length ? `<section class="card mt"><h2 style="margin-bottom:6px">Fee Breakdown</h2>${feeRows().map(([l, v]) => `<div class="lrow" style="min-height:44px"><span class="itile sm purple">${icon("receipt")}</span><span class="body"><b style="font-weight:500">${l}</b></span><b class="num">${ctx.fmtMoney(v)}</b></div>`).join("")}</section>` : ""}
       ${!St.settings.notify ? `<div class="alert purple mt"><span class="a-ic">${icon("bell")}</span><div class="grow"><b>Get payment reminders</b><p>3 days and 1 day before the regular deadline.</p></div><button class="btn primary sm" id="fee-notif">Remind me</button></div>` : ""}
       ${ledgerCard()}
@@ -845,8 +1075,10 @@ export function install(ctx) {
     $$("[data-paid]", el).forEach((b) => b.addEventListener("click", () => { const k = b.dataset.paid; if (S().paid[k]) delete S().paid[k]; else { S().paid[k] = new Date().toISOString(); ctx.logEvent("System", "wallet", "green", "Payment marked as paid", `${ctx.fmtMoney((S().payments.schedule.find((p) => p.due === k) || {}).amount)} for ${S().payments.semester || ""}.`, "#/fees"); } ctx.save(); ctx.rerender(); }));
     const n = $("#fee-notif", el); n && n.addEventListener("click", async () => { await ctx.enableNotifications(); ctx.rerender(); });
     ctx.charts?.bindTips(el);
-    $("#f-hist", el)?.addEventListener("click", () => { const P = S().paid; const rows = (S().payments.schedule || []).filter((p) => P[p.due]);
-      openModal(modalHead("Payment History") + (rows.length ? rows.map((p) => `<div class="lrow"><span class="itile green">${icon("check")}</span><div class="body"><b>${ctx.fmtMoney(p.amount)}</b><span>Marked paid ${ctx.fmtDate(P[p.due])}</span></div><span class="xs">Due ${ctx.fmtDate(p.due)}</span></div>`).join("") : ctx.empty("icon:receipt", "No payments marked yet", "After you pay, tap Mark as paid to stop the reminders."))); });
+    $("#f-hist", el)?.addEventListener("click", () => {
+      const P = S().paid; const rows = (S().payments.schedule || []).filter((p) => P[p.due]);
+      openModal(modalHead("Payment History") + (rows.length ? rows.map((p) => `<div class="lrow"><span class="itile green">${icon("check")}</span><div class="body"><b>${ctx.fmtMoney(p.amount)}</b><span>Marked paid ${ctx.fmtDate(P[p.due])}</span></div><span class="xs">Due ${ctx.fmtDate(p.due)}</span></div>`).join("") : ctx.empty("icon:receipt", "No payments marked yet", "After you pay, tap Mark as paid to stop the reminders.")));
+    });
   };
   pages.fee = () => {
     const St = S(), sched = (St.payments.schedule || []).slice().sort((a, b) => a.due.localeCompare(b.due));
@@ -923,15 +1155,15 @@ export function install(ctx) {
         ${radar.length ? `
           <div class="stack" style="gap:10px" id="radar-list">
             ${radar.map((item) => {
-              const course = O[item.code];
-              const sec = course?.sections?.find((s) => String(s.sec) === String(item.sec));
-              const currentSeats = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : (item.lastSeats || 0);
-              const capacity = sec?.capacity || item.capacity || 35;
-              const hasSeats = currentSeats > 0;
-              const fac = sec?.faculty || item.faculty || "TBA";
-              const timeStr = sec ? `${ctx.dayIdx(sec.days).map((d) => DS[d]).join(", ")} ${ctx.fmt12(sec.start)} – ${ctx.fmt12(sec.end)}` : "";
+      const course = O[item.code];
+      const sec = course?.sections?.find((s) => String(s.sec) === String(item.sec));
+      const currentSeats = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : (item.lastSeats || 0);
+      const capacity = sec?.capacity || item.capacity || 35;
+      const hasSeats = currentSeats > 0;
+      const fac = sec?.faculty || item.faculty || "TBA";
+      const timeStr = sec ? `${ctx.dayIdx(sec.days).map((d) => DS[d]).join(", ")} ${ctx.fmt12(sec.start)} – ${ctx.fmt12(sec.end)}` : "";
 
-              return `<article class="card row nowrap between" style="gap:14px;border-left:4px solid ${hasSeats ? "var(--green)" : "var(--red)"};align-items:center">
+      return `<article class="card row nowrap between" style="gap:14px;border-left:4px solid ${hasSeats ? "var(--green)" : "var(--red)"};align-items:center">
                 <div class="min0 grow">
                   <div class="row nowrap" style="gap:8px;align-items:center;margin-bottom:4px">
                     <b style="font-size:17px">${esc(item.code)}</b>
@@ -946,10 +1178,10 @@ export function install(ctx) {
                   <button class="btn sm icon-only ghost" data-radar-rm="${esc(item.code)}|${esc(item.sec)}" aria-label="Remove ${esc(item.code)} Sec ${esc(item.sec)} from radar">${icon("trash")}</button>
                 </div>
               </article>`;
-            }).join("")}
+    }).join("")}
           </div>`
-          : `<div class="card">${ctx.empty("icon:radar", "No sections being watched", "Add sections of courses you want to register for, or tap the radar icon next to any section in the Advising Planner.", `<a class="btn primary" href="#/planner">${icon("calcheck")} Open Advising Planner</a>`)}</div>`
-        }
+        : `<div class="card">${ctx.empty("icon:radar", "No sections being watched", "Add sections of courses you want to register for, or tap the radar icon next to any section in the Advising Planner.", `<a class="btn primary" href="#/planner">${icon("calcheck")} Open Advising Planner</a>`)}</div>`
+      }
       </div>`;
   };
 
@@ -976,30 +1208,30 @@ export function install(ctx) {
     if (!Object.keys(ctx.offered()).length) {
       ctx.plannerSem().then((sem) => ctx.loadOffered(sem)).then(() => {
         populateCourses();
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     cSelect?.addEventListener("change", () => {
-      const c = (cSelect.value || "").trim().toUpperCase();
-      const curO = ctx.offered();
-      if (!c) {
-        sSelect.innerHTML = `<option value="">Select a course first</option>`;
-        sSelect.disabled = true;
-        submitBtn.disabled = true;
-        return;
-      }
-      const sections = curO[c]?.sections || [];
-      if (sections.length) {
-        sSelect.innerHTML = sections.map((s) => {
-          const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
-          return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity || 35} seats)</option>`;
-        }).join("");
-      } else {
-        sSelect.innerHTML = Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}">Section ${i + 1}</option>`).join("");
-      }
-      sSelect.disabled = false;
-      submitBtn.disabled = false;
-    });
+        const c = (cSelect.value || "").trim().toUpperCase();
+        const curO = ctx.offered();
+        if (!c) {
+          sSelect.innerHTML = `<option value="">Select a course first</option>`;
+          sSelect.disabled = true;
+          submitBtn.disabled = true;
+          return;
+        }
+        const sections = curO[c]?.sections || [];
+        if (sections.length) {
+          sSelect.innerHTML = sections.map((s) => {
+            const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
+            return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity || 35} seats)</option>`;
+          }).join("");
+        } else {
+          sSelect.innerHTML = Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}">Section ${i + 1}</option>`).join("");
+        }
+        sSelect.disabled = false;
+        submitBtn.disabled = false;
+      });
 
     $("#radar-add-form", el)?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -1052,8 +1284,8 @@ export function install(ctx) {
       const btn = $("#radar-check-now", el);
       ctx.busy(btn, true, "Checking…");
       const sem = St.planner?.sem || St.planner?.offeredSem || (await ctx.plannerSem().catch(() => ""));
-      if (sem) await ctx.loadOffered(sem).catch(() => {});
-      if (ctx.checkSeatRadar) await ctx.checkSeatRadar().catch(() => {});
+      if (sem) await ctx.loadOffered(sem).catch(() => { });
+      if (ctx.checkSeatRadar) await ctx.checkSeatRadar().catch(() => { });
       ctx.busy(btn, false);
       toast("Radar Synced", "success", "Updated live seat numbers from the portal.");
       ctx.rerender();
@@ -1145,10 +1377,10 @@ export function install(ctx) {
     return `${ctx.subHead("Reverse CGPA & Waiver Targeter", "Find what grades you need for scholarships", "#/more")}
       <div style="max-width:860px;margin:0 auto">
         <section class="card" style="background:linear-gradient(135deg, var(--card), var(--card-subtle))">
-          <div class="row between nowrap" style="gap:12px;align-items:center">
+          <div class="row between wrap" style="gap:10px;align-items:center">
             <div>
               <span class="xs muted" style="text-transform:uppercase;letter-spacing:.05em">Current Academic Standing</span>
-              <div class="row nowrap" style="gap:16px;margin-top:6px;align-items:baseline">
+              <div class="row wrap" style="gap:12px;margin-top:6px;align-items:baseline">
                 <b class="num" style="font-size:32px;color:var(--primary)">${curCgpa ? curCgpa.toFixed(2) : "0.00"}</b>
                 <span class="small muted">${curEarned} credits completed</span>
               </div>
@@ -1191,23 +1423,23 @@ export function install(ctx) {
               <b class="small" style="display:block;margin-bottom:6px">Simulate Course Retakes (Replaces low grade):</b>
               <div class="stack" style="gap:6px">
                 ${retakeCandidates.map((r) => {
-                  const checked = selectedRetakes.includes(r.code);
-                  return `<label class="row nowrap small" style="gap:8px;cursor:pointer;padding:6px 8px;border-radius:6px;background:var(--card-subtle)">
+      const checked = selectedRetakes.includes(r.code);
+      return `<label class="row nowrap small" style="gap:8px;cursor:pointer;padding:6px 8px;border-radius:6px;background:var(--card-subtle)">
                     <input type="checkbox" class="check" data-retake="${esc(r.code)}" ${checked ? "checked" : ""}>
                     <b style="width:72px">${esc(r.code)}</b>
                     <span class="grow">${esc(r.title || "")}</span>
                     <span class="pill red">Current: ${esc(r.g)} (${ctx.gradePoint(r.g)})</span>
                   </label>`;
-                }).join("")}
+    }).join("")}
               </div>
             </div>` : ""}
         </section>
 
         <section class="card mt" id="tg-status-card" style="border-left:4px solid var(--${statusTone});background:linear-gradient(135deg, var(--card), var(--card-subtle))">
           <span class="xs muted" style="text-transform:uppercase;letter-spacing:.05em">Target Requirement</span>
-          <div class="row between nowrap mt-xs" style="align-items:baseline">
-            <h2 style="font-size:24px;margin:0">Required Semester GPA:</h2>
-            <b class="num" id="tg-req-gpa" style="font-size:36px;color:var(--${statusTone})">${reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!"}</b>
+          <div class="row between wrap mt-xs" style="gap:8px;align-items:baseline">
+            <h2 style="font-size:clamp(18px, 4.5vw, 24px);margin:0">Required Semester GPA:</h2>
+            <b class="num" id="tg-req-gpa" style="font-size:clamp(26px, 6vw, 36px);color:var(--${statusTone})">${reqGpa > 4.00 ? "> 4.00" : reqGpa > 0 ? reqGpa.toFixed(2) : "Achieved!"}</b>
           </div>
           <div class="pill ${statusTone} mt-s" id="tg-status-badge" style="display:inline-flex"><b>${statusLabel}</b></div>
           <p class="small mt-s" id="tg-status-desc" style="margin-bottom:0">${statusDesc}</p>
@@ -1218,7 +1450,7 @@ export function install(ctx) {
             <h2>Feasible Grade Combinations</h2>
           </div>
           <div class="grid g2" style="gap:10px">
-            ${combinations.slice(0, 6).map((c, i) => `<div class="card row nowrap between" style="padding:12px 14px;align-items:center">
+            ${combinations.slice(0, 6).map((c, i) => `<div class="card row wrap between" style="padding:12px 14px;align-items:center;gap:8px">
               <div>
                 <b>Option ${i + 1}: ${esc(c.label)}</b>
                 <p class="xs muted" style="margin:2px 0 0">Yields ${c.gpa} Semester GPA</p>
