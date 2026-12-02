@@ -27,6 +27,7 @@ import "./v233.css";
 import "./v236.css";
 import "./v238.css";
 import "./v239.css";
+import "./v243.css";
 import { start as startDropdowns } from "./dropdown.js";
 import { parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey } from "./parser.js";
 import { toPlanner, courseChanges } from "./offered.js";
@@ -698,6 +699,9 @@ function scheduleReminders() {
       items.push({ key: "pay1" + p.due, title: "Tuition due tomorrow", body: `${fmtMoney(p.amount)} by ${p.due}`, at: new Date(at - 864e5) });
     });
     if (acal) items.push(...acal.reminderItems().filter((x) => x.at > Date.now()));
+    const adv = ctx.advisingSlot?.(), as = adv && (adv.personal || adv.slot);
+    if (as) items.push({ key: "adv15" + as.start.getTime(), title: "Advising opens in 15 minutes", body: "Open the Advising Planner and keep your course list ready.", at: new Date(as.start - 9e5) },
+      { key: "adv0" + as.start.getTime(), title: "Your advising slot is open", body: "Log in to the portal and add your courses now.", at: as.start });
     // 5 minutes after each class this week: mark attendance and note what was covered (skipped once it's marked).
     const gone = droppedCodes();
     if (acal?.ready() && S.settings.attendNudge !== false) for (let d = 0; d < 7; d++) {
@@ -829,7 +833,7 @@ function refreshUser(u) {
 }
 function onSignedIn(user) {
   const first = !C.user;
-  C.user = user; C.faculty = null; C.sections = null; C.vault = null;
+  C.user = user; C.faculty = null; C.sections = null; C.vault = null; C.autoAdvise = undefined;
   if (!first) return signInDone;
   // Once this device's data is restored, line up course-section groups and (if allowed) register for push.
   return (signInDone = restoreOrBackup(user).then((r) => { cloud.syncCourseGroups(S.routine, S.routineSem).catch(() => {}); if (S.settings.notify && !native.isNative) subscribePush((s) => cloud.savePush(s)); return r; }));

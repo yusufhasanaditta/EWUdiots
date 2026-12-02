@@ -10,7 +10,7 @@ const only = process.argv.slice(2);
 const ROUTES = ["home", "routine", "courses", "course?c=CSE207", "marks", "grades", "degree", "whatif", "planner", "plan", "combos", "tasks", "fees", "fee",
   "vault", "rooms", "faculty", "prof?i=NHR", "focus", "cards", "exams", "me", "more", "profile", "notifications", "sync", "help", "about", "cover",
   "notices", "news", "calendar", "map", "idcard", "alarms", "ask", "events", "classroom", "insights", "attendance", "security", "alumni",
-  "blog", "jobs", "mentors", "alumhub", "office", "teach", "write", "role", "scholarship", "courses?t=sem"];
+  "blog", "jobs", "mentors", "alumhub", "office", "teach", "write", "role", "scholarship", "courses?t=sem", "seatradar", "targeter", "exchange", "coursegroups"];
 const server = await preview({ root: resolve("."), logLevel: "silent", preview: { port: 4178, strictPort: true } });
 const b = await puppeteer.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

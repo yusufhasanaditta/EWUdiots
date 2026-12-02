@@ -2,6 +2,7 @@
    Also the Chrome-extension bridge and the #ext= hand-off from the extension popup. */
 import { readText, isImageFile } from "./ocr.js";
 import { start as portalStart, signIn as portalSignIn, readAll as portalRead, STEPS as PORTAL_STEPS } from "./portalsync.js";
+import { runAssist, planPicks, cfgProblem } from "./autoadvise.ts";
 import { apiToParsed } from "./parser.js";
 
 export function install(ctx) {
@@ -27,6 +28,7 @@ export function install(ctx) {
   const TIPS = [["reset", "Turn your phone sideways", "or tap Desktop site in your browser so the whole table fits."], ["search", "One table per screenshot", "Zoom until the text is sharp. Several screenshots are fine."], ["shield", "Crop out private info", "We skip NID, phone and address anyway."]];
 
   pages.sync = () => {
+    if (ctx.qparam("advise")) { history.replaceState(null, "", "#/sync"); stage = "portal"; advise = { result: null }; }
     if (pending) return reviewView();
     if (stage === "scan") return scanView();
     if (stage === "paste") return `${brandHead("#/sync")}<div style="max-width:640px;margin:0 auto">
@@ -260,13 +262,27 @@ export function install(ctx) {
      student ticks "Remember on this phone", the plugin keeps it encrypted with a key in Android's keystore, and later
      sign-ins fill it in natively (this code never reads it back). The student always answers EWU's small sum. */
   const portal = { st: null, steps: {}, error: "", opening: false, id: "", saved: null };
+  /* Advising Assist (#/sync?advise=1): the same sign-in, then the planner's pinned sections are added in the student's
+     own portal session (src/autoadvise.ts) instead of reading pages. advise = null when not in this mode. */
+  let advise = null;
+  const pinLabel = (p) => `${esc(p.code)} · Sec ${esc(p.sec)}`;
+  function adviseResultView() {
+    const r = advise.result, why = (p) => { const a = r.added.find((x) => x.code === p.code && x.sec === p.sec); return r.notFound.some((x) => x.code === p.code && x.sec === p.sec) ? "This section isn't in the portal's list." : a && !a.ok ? (a.msg || `The portal answered ${a.status || "with an error"}.`) : a?.msg || "The portal didn't list it after adding. The section may be full or clash with another course."; };
+    return `${brandHead("#/planner")}<div style="max-width:560px;margin:0 auto">
+      <div class="ps-hero"><span class="ps-lock">${icon(r.missing.length ? "alert" : "checkc")}</span><div><h1>${r.missing.length ? `${r.done.length} of ${r.done.length + r.missing.length} added` : "All your sections are added"}</h1><p class="muted">Read back from your advising list on the portal. Check it on the portal before advising closes.</p></div></div>
+      <section class="card mt"><ul class="aa-list">${r.done.map((p) => `<li><span class="itile sm green">${icon("check", "sm")}</span><b class="grow">${pinLabel(p)}</b><span class="pill green">Added</span></li>`).join("")}
+        ${r.missing.map((p) => `<li><span class="itile sm red">${icon("x", "sm")}</span><span class="grow"><b>${pinLabel(p)}</b><span class="xs muted" style="display:block">${esc(why(p))}</span></span></li>`).join("")}</ul></section>
+      ${r.unpinned.length ? `<div class="alert amber mt"><span class="a-ic">${icon("info")}</span><div><b>Skipped: no section pinned</b><p>${esc(r.unpinned.join(", "))}. Pin a section in the planner, then run this again.</p></div></div>` : ""}
+      <div class="row mt" style="gap:8px"><a class="btn outline grow" href="#/planner">${icon("calcheck", "sm")} Back to planner</a><a class="btn primary grow" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Check on the portal</a></div></div>`;
+  }
   function portalView() {
+    if (advise?.result) return adviseResultView();
     const id = portal.id || portal.saved?.id || S().profile?.id || (ctx.C.user?.email || "").split("@")[0].replace(/[^\d-]/g, "");
     if (!ctx.native.canPortalSync()) return `${brandHead("#/sync")}<div style="max-width:560px;margin:0 auto"><div class="card">${ctx.empty("icon:lock", isIOS() ? "On iPhone, use Photo Sync" : "Portal sign-in works in the Android app", "Browsers don't let one website sign in to another for you. On a computer, the Chrome extension does the same in one click.", `<button class="btn primary" id="ps-photo">${icon("image")} Use Photo Sync instead</button>${isPhone() ? "" : `<button class="btn" id="ps-ext">${icon("chrome")} Use the extension</button>`}`)}</div><button class="btn ghost block mt" id="sy-back">Back</button></div>`;
     const st = portal.st, steps = Object.entries(portal.steps), ready = Boolean(st && (st.first || st.login === false));
     const remembered = Boolean(portal.saved?.saved && portal.saved.id === id);
     return `${brandHead("#/sync")}<div style="max-width:560px;margin:0 auto">
-      <div class="ps-hero"><span class="ps-lock">${icon("lock")}</span><div><h1>Sign in to the <span class="hl">EWU portal</span></h1><p class="muted">Every semester's class schedule, grades, CGPA, offered courses, advisor and fees, read straight from portal.ewubd.edu.</p></div></div>
+      <div class="ps-hero"><span class="ps-lock">${icon("lock")}</span><div><h1>${advise ? `Add your pinned sections` : `Sign in to the <span class="hl">EWU portal</span>`}</h1><p class="muted">${advise ? "Sign in and answer EWU's check. Then the sections pinned in your planner are added to your advising, and we read your list back to confirm." : "Every semester's class schedule, grades, CGPA, offered courses, advisor and fees, read straight from portal.ewubd.edu."}</p></div></div>
       ${steps.length ? `<section class="card mt ps-steps">${steps.map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : '<i class="spin"></i>'}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? "Read" : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("")}</section>`
       : `<form id="ps-form" class="card mt stack" novalidate autocomplete="off">
         <label class="field">Student ID<input class="input" name="id" inputmode="numeric" value="${esc(id)}" placeholder="2024-1-60-123" required></label>
@@ -276,14 +292,14 @@ export function install(ctx) {
           <label class="check-row"><input type="checkbox" class="check" name="remember"> <span><b>Remember on this phone</b><span class="xs">Kept encrypted in Android's keystore, never sent anywhere. Next time you only answer the sum.</span></span></label>`}
         <label class="field">EWU's check: what is <b>${st && st.first ? `${esc(st.first)} + ${esc(st.second)}` : "…"}</b>?<input class="input" name="answer" inputmode="numeric" maxlength="3" ${ready ? "" : "disabled"} placeholder="${ready ? "Answer" : "Loading the portal…"}"></label>`}
         ${portal.error ? `<div class="alert red">${icon("alert")}<div><b>${esc(portal.error)}</b></div></div>` : ""}
-        <button class="btn primary lg block" ${ready ? "" : "disabled"}>${icon("sync")} Sign in &amp; sync</button>
+        <button class="btn primary lg block" ${ready ? "" : "disabled"}>${advise ? `${icon("zap")} Sign in &amp; add my sections` : `${icon("sync")} Sign in &amp; sync`}</button>
         ${!st && portal.error ? `<button type="button" class="btn ghost block" id="ps-retry">${icon("reset")} Try again</button>` : ""}</form>`}
       <div class="privacy">${icon("shield")}<div><b>Your password stays between you and EWU</b><p>It's typed into EWU's own sign-in form on this phone and never sent to EWUdiots. We read only academic details (never your NID, phone, address or date of birth) and sign you out of the portal when we're done.</p></div></div>
       <button class="btn ghost block mt" id="sy-back">Back</button></div>`;
   }
   function mountPortal(el) {
     const P = ctx.native.PortalSync;
-    $("#sy-back", el)?.addEventListener("click", () => { stage = "pick"; Object.assign(portal, { st: null, steps: {}, error: "" }); if (ctx.native.canPortalSync()) P.close().catch(() => {}); ctx.rerender(); });
+    $("#sy-back", el)?.addEventListener("click", () => { if (advise) { advise = null; ctx.go("#/planner"); } stage = "pick"; Object.assign(portal, { st: null, steps: {}, error: "" }); if (ctx.native.canPortalSync()) P.close().catch(() => {}); ctx.rerender(); });
     $("#ps-ext", el)?.addEventListener("click", () => { stage = "ext"; ctx.rerender(); });
     $("#ps-photo", el)?.addEventListener("click", () => { stage = "pick"; method = "img"; ctx.rerender(); setTimeout(() => $("#file-in")?.click(), 60); });
     $("#ps-retry", el)?.addEventListener("click", () => { portal.error = ""; ctx.rerender(); });
@@ -303,6 +319,17 @@ export function install(ctx) {
       try {
         if (portal.st.login !== false) await portalSignIn(P, { id: portal.id, password: f.password, answer: f.answer, useSaved });
         if (f.remember && f.password) P.rememberLogin({ username: portal.id, password: f.password }).then(() => { portal.saved = { id: portal.id, saved: true }; }).catch(() => {});
+        if (advise) {
+          const P0 = S().planner, cfg = ctx.content.data.settings.autoadvise, { picks, unpinned } = planPicks(P0.courses, P0.pins || {});
+          const stop = cfgProblem(cfg) || (ctx.C.autoAdvise !== true ? "Your account doesn't have Advising Assist. Ask an admin." : !picks.length ? "Pin a section for each course in the planner first." : "");
+          if (stop) throw new Error(stop);
+          busy(b, true, "Adding your sections…");
+          const res = await runAssist(P, picks, cfg);
+          await P.close().catch(() => {});
+          Object.assign(portal, { st: null, steps: {}, error: "" }); advise.result = { ...res, unpinned };
+          ctx.logEvent?.("Academic", "calcheck", res.missing.length ? "orange" : "green", "Advising Assist", `${res.done.length} of ${picks.length} sections added`, "#/planner");
+          ctx.rerender(); return;
+        }
         portal.error = ""; PORTAL_STEPS.forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
         const got = await portalRead(P, (label, v) => { portal.steps[label] = v; if (ctx.route() === "sync") ctx.rerender(); });
         await P.close().catch(() => {});

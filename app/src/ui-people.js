@@ -203,7 +203,7 @@ export function install(ctx) {
     const mineList = Array.isArray(mine) ? mine : (mine?.error ? [] : mine || []);
 
     return `${head}${mineList.length ? `<section class="card"><div class="card-h"><h2>Your consultation requests</h2></div>${mineList.map((r) => { const t = list.find((x) => x.user_id === r.teacher_id); return `<div class="lrow"><span class="itile sm ${r.status === "accepted" ? "green" : r.status === "declined" ? "red" : r.status === "done" ? "blue" : "amber"}">${icon("calendar")}</span><span class="body"><b>${esc(t?.name || "Teacher")} · ${esc(r.topic)}</b><span>${esc(r.status)}${r.reply ? ` · “${esc(r.reply)}”` : ""}</span></span></div>`; }).join("")}</section>` : ""}
-      <div class="searchbar mt">${icon("search")}<input class="input" id="oq" type="search" value="${esc(oQ)}" placeholder="Search 412 faculty by name, initials, department or room…"></div>
+      <div class="searchbar mt">${icon("search")}<input class="input" id="oq" type="search" aria-label="Search faculty" value="${esc(oQ)}" placeholder="Search 412 faculty by name, initials, department or room…"></div>
       <p class="xs mt-s muted">Showing ${list.length} faculty members across departments · East West University</p>
       <div class="grid g2 mt">${list.slice(0, 40).map((t) => `<article class="card"><div class="row nowrap"><span class="avatar">${esc(ctx.initials(t.name))}</span><div class="grow min0"><b>${esc(t.name)}${t.init ? ` (${esc(t.init)})` : ""}</b><p class="small muted">${esc([t.designation, t.dept].filter(Boolean).join(" · "))}</p></div>${myInits.has(t.init) ? '<span class="pill purple">Your teacher</span>' : ""}</div>
         <p class="small mt-s">${icon("clock", "sm")} ${esc(hoursText(t.office_hours))}</p>
@@ -347,29 +347,29 @@ export function install(ctx) {
 
     const CATS = [
       ["all", "All Items"],
-      ["books", "📚 Textbooks"],
-      ["gear", "🥼 Lab Coats & Gear"],
-      ["calc", "📟 Calculators & Kits"],
-      ["notes", "📝 Notes & Guides"],
-      ["free", "🎁 Free / Donations"]
+      ["books", "Textbooks", "books"],
+      ["gear", "Lab gear", "shirt"],
+      ["calc", "Calculators", "calc"],
+      ["notes", "Notes", "notes"],
+      ["free", "Free", "award"]
     ];
 
     return `${ctx.subHead("Book & Lab Exchange", "Student-to-student marketplace", "#/more")}
       <div style="max-width:860px;margin:0 auto">
         <section class="card" style="background:linear-gradient(135deg, var(--card), var(--card-subtle));border-left:4px solid var(--green)">
-          <div class="row between nowrap" style="gap:12px;align-items:center">
-            <div>
+          <div class="row between wrap" style="gap:12px;align-items:center">
+            <div style="flex:1 1 220px;min-width:0">
               <b style="font-size:17px">Campus Course Material Exchange</b>
               <p class="small muted" style="margin:2px 0 0">Buy, sell, or donate textbooks, lab coats, calculators and course kits directly to fellow EWU students.</p>
             </div>
-            <button class="btn primary sm" id="ex-new-btn">${icon("plus")} Post Listing</button>
+            <button class="btn primary sm" style="flex:none;white-space:nowrap" id="ex-new-btn">${icon("plus")} Post listing</button>
           </div>
         </section>
 
-        <div class="searchbar mt">${icon("search")}<input class="input" id="ex-q" type="search" value="${esc(exQ)}" placeholder="Search by course code (e.g. CSE103, MAT101) or item…"></div>
+        <div class="searchbar mt">${icon("search")}<input class="input" id="ex-q" type="search" aria-label="Search listings" value="${esc(exQ)}" placeholder="Search by course code (e.g. CSE103, MAT101) or item…"></div>
 
-        <div class="row nowrap mt-s" style="gap:6px;overflow-x:auto;padding-bottom:4px">
-          ${CATS.map(([k, l]) => `<button class="chip ${exCat === k ? "primary" : ""}" data-ex-cat="${k}">${l}</button>`).join("")}
+        <div class="row nowrap mt-s ex-cats" style="gap:6px;overflow-x:auto;padding-bottom:4px">
+          ${CATS.map(([k, l, ic]) => `<button class="chip ${exCat === k ? "primary" : ""}" style="flex:none;white-space:nowrap" data-ex-cat="${k}" aria-pressed="${exCat === k}">${ic ? icon(ic, "sm") + " " : ""}${l}</button>`).join("")}
         </div>
 
         <div class="grid g2 mt" id="ex-grid">
@@ -435,11 +435,11 @@ export function install(ctx) {
           <label class="field"><span class="xs bold">Course Code</span><input class="input" name="course" maxlength="12" placeholder="e.g. MAT101 or CSE103"></label>
           <label class="field"><span class="xs bold">Category</span>
             <select class="select sm block" name="cat">
-              <option value="books">📚 Textbook</option>
-              <option value="gear">🥼 Lab Coat &amp; Gear</option>
-              <option value="calc">📟 Calculator / Kit</option>
-              <option value="notes">📝 Notes / Guide</option>
-              <option value="free">🎁 Free Donation</option>
+              <option value="books">Textbook</option>
+              <option value="gear">Lab Coat &amp; Gear</option>
+              <option value="calc">Calculator / Kit</option>
+              <option value="notes">Notes / Guide</option>
+              <option value="free">Free Donation</option>
             </select>
           </label>
         </div>

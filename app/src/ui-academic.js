@@ -3,6 +3,8 @@
 import { pieHtml } from "./pie.ts";
 import { barsHtml } from "./charts.ts";
 import { altCode } from "./curplan.ts";
+import { SEM as ADV_SEM, PROGRAMS, slotFor, personalAdvising, programOf } from "./advising.ts";
+import { planPicks, cfgProblem } from "./autoadvise.ts";
 
 export function install(ctx) {
   const { pages, icon, esc, uid, $, $$, toast, openModal, closeModal, modalHead, confirmModal } = ctx;
@@ -143,6 +145,14 @@ export function install(ctx) {
   }
 
   /* ═════════════ ADVISING PLANNER ═════════════ */
+  // The filter sheet's rules for one section; used by the course list and the routine generator.
+  function secPass(code, s, F) {
+    if (F.hideFull && s.seats !== undefined && s.seats <= 0) return false;
+    const bl = ctx.sectionBlocks(code, s);
+    const lo = Math.max(F.earliestStart ? ctx.toMin(F.earliestStart) : 0, F.noEarly ? 600 : 0), hi = F.latestEnd ? ctx.toMin(F.latestEnd) : 1e9;
+    const slots = (F.avoidSlots || []).map((x) => String(x).split("-").map(ctx.toMin));
+    return bl.every((b) => b.s >= lo && b.e <= hi && !(F.daysOff || []).includes(b.day) && !slots.some(([ss, se]) => b.s < se && b.e > ss));
+  }
   function generateCombos() {
     const P = S().planner, O = ctx.offered(), F = P.filters || {};
     const maxPerDay = Number(F.maxPerDay) || Number(S().rules.maxPerDay) || 0;
@@ -157,27 +167,7 @@ export function install(ctx) {
           const match = secs.filter((s) => s.faculty === P.facPref[code]);
           if (match.length) secs = match;
         }
-        if (F.hideFull) secs = secs.filter((s) => s.seats === undefined || s.seats > 0);
-        if (F.noEarly) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.s >= 600));
-        if (F.daysOff && F.daysOff.length) secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => !F.daysOff.includes(b.day)));
-        if (F.avoidSlots && F.avoidSlots.length) {
-          secs = secs.filter((s) => {
-            const bl = ctx.sectionBlocks(code, s);
-            return bl.every((b) => !F.avoidSlots.some((slot) => {
-              const [sStr, eStr] = String(slot).split("-");
-              const slotS = ctx.toMin(sStr), slotE = ctx.toMin(eStr);
-              return b.s < slotE && b.e > slotS;
-            }));
-          });
-        }
-        if (F.earliestStart) {
-          const minMin = ctx.toMin(F.earliestStart);
-          secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.s >= minMin));
-        }
-        if (F.latestEnd) {
-          const maxMin = ctx.toMin(F.latestEnd);
-          secs = secs.filter((s) => ctx.sectionBlocks(code, s).every((b) => b.e <= maxMin));
-        }
+        secs = secs.filter((s) => secPass(code, s, F));
       }
       return secs.map((s) => ({ code, s, blocks: ctx.sectionBlocks(code, s) }));
     });
@@ -256,6 +246,43 @@ export function install(ctx) {
     rating: (a, b) => b.rating - a.rating || a.score - b.score
   };
   const crOf = (code) => { const o = ctx.offered()[code]; return (o?.crGuess && ctx.curUi.infoOf(code)?.cr) || o?.cr || 3; };
+  /* Your online advising slot (from credits completed), with a reminder and the list to enter on the portal. */
+  ctx.advisingSlot = () => {
+    const St = S(), p = St.profile || {}, cg = ctx.cgpaOf(St.grades || []);
+    const credits = Number(p.creditsDone) || cg.earned || 0, cgpa = Number(p.cgpa) || cg.cgpa || 0;
+    const program = St.advProgram || programOf(p.department || myDeptOf(St));
+    // Admitted up to Summer 2023 has a lower in-person CGPA line; read it from "Admitted semester" or the ID (2023-1-…).
+    const m = String(p.admitted || p.id || "").match(/(spring|summer|fall)\W*(\d{4})|^(\d{4})-([123])-/i);
+    const yr = Number(m?.[2] || m?.[3] || 0), term = (m?.[1] || ["", "spring", "summer", "fall"][Number(m?.[4]) || 0]).toLowerCase();
+    const early = !!yr && (yr < 2023 || (yr === 2023 && term !== "fall"));
+    return { credits, cgpa, program, slot: slotFor(credits, program), personal: personalAdvising(cgpa, program, early) };
+  };
+  /* Advising Assist button: only when admins switched it on and gave this account access. */
+  const assistBtn = (s, n) => {
+    const cfg = ctx.content.data.settings.autoadvise, P = S().planner;
+    if (!n || cfgProblem(cfg) || ctx.C.autoAdvise !== true) return "";
+    const { picks, unpinned } = planPicks(P.courses, P.pins || {}), early = s && Date.now() < s.start.getTime();
+    const why = !ctx.native.canPortalSync() ? "Works in the EWUdiots Android app." : early ? "Unlocks when your slot opens." : !picks.length ? "Pin a section for each course first." : unpinned.length ? `${unpinned.length} course${unpinned.length > 1 ? "s" : ""} without a pinned section will be skipped.` : "";
+    const can = ctx.native.canPortalSync() && !early && picks.length;
+    return `<a class="btn sm ${can ? "primary" : "outline"}${can ? "" : " disabled"}" ${can ? 'href="#/sync?advise=1"' : 'aria-disabled="true"'}>${icon("zap", "sm")} Add ${picks.length || ""} pinned section${picks.length === 1 ? "" : "s"} for me</a>${why ? `<span class="xs muted" style="flex-basis:100%">${esc(why)}</span>` : ""}`;
+  };
+  const advCard = () => {
+    const A = ctx.advisingSlot(), s = A.personal || A.slot, now = Date.now();
+    if (s && now > s.end.getTime() + 12 * 36e5) return "";
+    const P = S().planner, n = P.courses.length;
+    const dhaka = { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true };
+    const left = s ? s.start.getTime() - now : 0, open = s && left <= 0 && now < s.end.getTime();
+    const when = !s ? "Your program isn't in the notice for this credit range. Ask your advisor for your time."
+      : open ? "Open now. Advise before it closes." : left > 0 ? `Opens in ${left > 864e5 ? Math.floor(left / 864e5) + " d " : ""}${Math.floor((left % 864e5) / 36e5)} h ${Math.floor((left % 36e5) / 6e4)} min.` : "This slot has ended.";
+    return `<section class="card mt adv-card"><div class="row between wrap" style="gap:10px"><div class="min0" style="flex:1 1 240px">
+        <b>${icon("clock", "sm")} Your advising slot · ${ADV_SEM}</b>
+        ${s ? `<p class="small mt-xs"><b>${esc(s.start.toLocaleString("en-GB", { ...dhaka, weekday: "short", day: "numeric", month: "short" }))} – ${esc(s.end.toLocaleTimeString("en-GB", dhaka))}</b>${A.personal ? " · meet your advisor in person" : ""}</p>` : ""}
+        <p class="xs muted">${esc(when)} Based on ${A.credits} credits completed${A.personal ? ` and CGPA ${A.cgpa.toFixed(2)}` : ""}.</p></div>
+        <label class="field" style="flex:none"><span class="xs">Program</span><select class="select sm" id="adv-prog" aria-label="Your program">${PROGRAMS.map((x) => `<option ${x === A.program ? "selected" : ""}>${x}</option>`).join("")}</select></label></div>
+      <div class="row wrap mt-s" style="gap:8px">${n ? `<button class="btn sm outline" id="adv-copy">${icon("copy", "sm")} Copy my ${n} course${n > 1 ? "s" : ""}</button>` : ""}
+        ${((ab) => `<a class="btn sm ${open && !ab ? "primary" : "outline"}" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Open portal</a>${ab}`)(assistBtn(s, n))}</div>
+      ${S().settings.notify ? "" : `<p class="xs muted mt-xs">Turn on reminders in Settings to get an alert 15 minutes before your slot.</p>`}</section>`;
+  };
   const plannerNote = () => Object.keys(ctx.offered()).length && !S().demo ? "" : S().demo ? `<div class="alert purple" style="margin-bottom:12px"><span class="a-ic">${icon("info")}</span><div><b>Demo course list</b><p>Sync the portal's Offered Courses page to plan with real sections and seats.</p></div></div>`
     : `<div class="card">${ctx.empty("icon:calcheck", "Loading offered courses…", "Getting the newest course list with every section, faculty, time and room.", `<button class="btn primary" id="pl-reload-data">${icon("sync")} Try again</button>`)}</div>`;
   pages.planner = () => {
@@ -266,6 +293,7 @@ export function install(ctx) {
     const rec = new Set(St.recommended.map((r) => r.code)), fac = ctx.facultyIndex();
     const cu = ctx.curUi.plannerInfo(P.sem); // EWU's curriculum: which semester it sets each course in, and our suggestion for this one
     const q = pQ.trim().toUpperCase();
+    const PF = { ...P.filters, hideFull: false }; // full courses stay listed so you can watch them on Seat Radar
     const tOK = (s) => pTime === "any" || (pTime === "morning" ? ctx.toMin(s.start) < 720 : pTime === "afternoon" ? ctx.toMin(s.start) >= 720 && ctx.toMin(s.start) < 1020 : ctx.toMin(s.start) >= 1020);
     const dOK = (s) => pDay === "all" || ctx.dayIdx(s.days).includes(Number(pDay));
     const deptMatch = (c) => pDept === "all" || (c.match(/^[A-Z]+/)?.[0] === pDept);
@@ -285,24 +313,24 @@ export function install(ctx) {
     const showOK = (c) => show === "all" || (show === "ewu" ? cu.suggested.has(c) : show === "done" ? passed.has(c) : show === "doing" ? doing.has(c) : !passed.has(c) && !doing.has(c) && (mine.size ? mine.has(c) : known.has(c.match(/^[A-Z]+/)?.[0])));
     const allDepts = ["all", ...new Set(Object.keys(O).map((c) => c.match(/^[A-Z]+/)?.[0]).filter(Boolean))].sort();
 
-    const codes = Object.keys(O).filter((c) => deptMatch(c) && facMatch(c) && showOK(c) && (!q || c.includes(q.replace(/\s/g, "")) || (O[c].title || "").toUpperCase().includes(q) || O[c].sections.some((s) => (ctx.facName(s.faculty) || "").toUpperCase().includes(q))) && O[c].sections.some((s) => tOK(s) && dOK(s)))
+    const codes = Object.keys(O).filter((c) => deptMatch(c) && facMatch(c) && showOK(c) && (!q || c.includes(q.replace(/\s/g, "")) || (O[c].title || "").toUpperCase().includes(q) || O[c].sections.some((s) => (ctx.facName(s.faculty) || "").toUpperCase().includes(q))) && O[c].sections.some((s) => tOK(s) && dOK(s) && secPass(c, s, PF)))
       .sort((a, b) => (cu.suggested.has(b) - cu.suggested.has(a)) || (rec.has(b) - rec.has(a)) || a.localeCompare(b));
     const totalCr = P.courses.reduce((a, c) => a + crOf(c), 0);
     const { combos } = P.courses.length ? generateCombos() : { combos: [] };
     const card = (code) => {
-      const c = O[code], s = c.sections.find((x) => tOK(x) && dOK(x)) || c.sections[0], f = fac.get(s.faculty), added = P.courses.includes(code), saved = (P.saved || []).includes(code);
+      const c = O[code], s = c.sections.find((x) => tOK(x) && dOK(x) && secPass(code, x, PF)) || c.sections[0], f = fac.get(s.faculty), added = P.courses.includes(code), saved = (P.saved || []).includes(code);
       const filled = s.capacity ? (s.capacity - (s.seats ?? 0)) / s.capacity : 0;
       const isDone = passed.has(code), isDoing = doing.has(code), ei = cu.byCode.get(code), pre = ei ? ei.needs : [];
       const pinSec = P.pins?.[code];
       const prefFac = P.facPref?.[code];
-      const pinBadge = pinSec ? `<span class="pl-pinned-badge">📌 Sec ${esc(pinSec)}</span>` : prefFac ? `<span class="pl-pinned-badge">📌 ${esc(prefFac)}</span>` : "";
+      const pinBadge = pinSec ? `<span class="pl-pinned-badge">Sec ${esc(pinSec)}</span>` : prefFac ? `<span class="pl-pinned-badge">${esc(prefFac)}</span>` : "";
       const ewu = ei ? `<div class="pl-ewu">${cu.suggested.has(code) && !isDone && !isDoing ? `<span class="pill green">${icon("sparkle", "sm")} Suggested for ${esc(String(P.sem || "").replace("-", " "))}</span>` : ""}
           <span class="xs">${icon("school", "sm")} EWU semester ${ei.n}${ei.status === "retake" ? " · retake" : ei.status === "behind" ? " · catch up" : ""}</span>
           ${pre.length ? `<span class="xs">Needs ${pre.map((p) => { const ok = passed.has(p) || doing.has(p); return `<b class="${ok ? "ok" : "no"}">${ok ? icon("check", "sm") : ""}${esc(p)}</b>`; }).join(" ")}</span>` : ""}</div>` : "";
       const courseFacs = [...new Set(c.sections.map((x) => x.faculty).filter(Boolean))];
       const facChips = courseFacs.length > 1 ? `<div class="row nowrap mt-xs" style="gap:4px;overflow-x:auto;padding-bottom:2px"><span class="xs muted" style="align-self:center">Faculty:</span>${courseFacs.map((fc) => {
         const active = P.facPref?.[code] === fc;
-        return `<button class="chip xs ${active ? "primary" : ""}" data-course-fac="${esc(code)}|${esc(fc)}" title="Pin ${esc(ctx.facName(fc))} for ${esc(code)}">${esc(fc)}${active ? " 📌" : ""}</button>`;
+        return `<button class="chip xs ${active ? "primary" : ""}" data-course-fac="${esc(code)}|${esc(fc)}" title="Pin ${esc(ctx.facName(fc))} for ${esc(code)}">${esc(fc)}${active ? " " + icon("pin", "sm") : ""}</button>`;
       }).join("")}</div>` : "";
       return `<article class="pcard" style="--cc:${ctx.colorFor(code)}"><div class="row nowrap top" style="gap:12px">
         <span class="fac" style="background:${ctx.colorFor(s.faculty || code)}" aria-hidden="true">${esc((s.faculty || code).slice(0, 3))}</span>
@@ -320,8 +348,8 @@ export function install(ctx) {
     const crCheck = totalCr < L.min ? `<span class="pill amber">${totalCr} credits: add ${L.min - totalCr} more</span>` : totalCr > L.max ? `<span class="pill red">${totalCr} credits: ${totalCr - L.max} over</span>` : `<span class="pill green">${totalCr} credits</span>`;
     // Your plan's courses for this semester, as offered codes, not yet done or in progress (ENG101 ↔ ENG7101).
     planCodes = [...new Set((cu.planned || []).map((c) => (O[c] ? c : O[altCode(c)] ? altCode(c) : null)).filter(Boolean))].filter((c) => !passed.has(c) && !doing.has(c) && !P.courses.includes(c));
-    return `${ctx.head("Advising Planner", "Find the best course combination for your next semester.", "", ctx.art("mascot-laptop", "Plan smart,<br>study happy!"))}${note}
-      <div class="pl-filters">
+    return `${ctx.head("Advising Planner", "Find the best course combination for your next semester.", "", ctx.art("mascot-laptop", "Plan smart,<br>study happy!"))}${note}${advCard()}
+      <div class="pl-filters mt">
         <select class="select sm grow" id="p-sem" aria-label="Semester">${(sems.length ? sems : [{ sem: P.sem || P.offeredSem || "" }]).filter((x) => x.sem).map((x) => `<option value="${esc(x.sem)}" ${x.sem === P.sem ? "selected" : ""}>${esc(x.sem.replace("-", " "))}${x.sem === ctx.nextSemesterGuess() ? " (next)" : ""}</option>`).join("")}</select>
         <select class="select sm grow" id="p-show" aria-label="Show">${[["all", "All courses"], ...(cu.ok ? [["ewu", "EWU suggests"]] : []), ["next", "Next for me"], ["done", "Done"], ["doing", "Doing now"]].map(([v, l]) => `<option value="${v}" ${pShow === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <select class="select sm grow" id="p-dept" aria-label="Department"><option value="all">All Departments</option>${myDept ? `<option value="${myDept}" ${pDept === myDept ? "selected" : ""}>My Dept (${myDept})</option>` : ""}${allDepts.filter((d) => d !== "all" && d !== myDept).map((d) => `<option value="${d}" ${pDept === d ? "selected" : ""}>${d}</option>`).join("")}</select>
@@ -399,6 +427,13 @@ export function install(ctx) {
       }
       upd();
     }));
+    if (ctx.C.autoAdvise === undefined && ctx.C.user && ctx.content.data.settings.autoadvise?.on) {
+      ctx.C.autoAdvise = null; // asking once per session
+      ctx.cloud.autoAdviseAllowed(ctx.C.user.id).then((ok) => { ctx.C.autoAdvise = ok; if (ok && ctx.route() === "planner") ctx.rerender(); }).catch(() => { ctx.C.autoAdvise = false; });
+    }
+    $("#adv-prog", el)?.addEventListener("change", (e) => { S().advProgram = e.target.value; ctx.save(); ctx.rerender(); });
+    $("#adv-copy", el)?.addEventListener("click", () => navigator.clipboard.writeText(P.courses.map((c) => c + (P.pins?.[c] ? " sec " + P.pins[c] : "")).join("\n"))
+      .then(() => toast("Course list copied", "success", "Keep it next to the portal while you advise."), () => toast("Couldn't copy the list", "error", "Open Review to see your courses and sections.")));
     $("#pl-reload-data", el)?.addEventListener("click", () => { ctx.plannerSem().then((sem) => ctx.loadOffered(sem)); });
     const t = $("#p-time", el); t && t.addEventListener("change", () => { pTime = t.value; ctx.rerender(); });
     const q = $("#p-q", el); let tm;
@@ -425,8 +460,8 @@ export function install(ctx) {
   };
 
   function filterSheet() {
-    const F = S().planner.filters;
-    F.avoidSlots = F.avoidSlots || [];
+    const P = S().planner, F = (P.filters = P.filters || {});
+    F.avoidSlots = F.avoidSlots || []; F.daysOff = F.daysOff || [];
     openModal(modalHead("Filter Courses & Routine") + `<div class="stack" style="gap:14px">
       <div class="stack" style="gap:6px">
         <label class="row small"><input type="checkbox" class="check" id="f-full" ${F.hideFull ? "checked" : ""}> Hide full sections (0 seats left)</label>
@@ -434,7 +469,7 @@ export function install(ctx) {
       </div>
 
       <div class="field">
-        <b class="small" style="display:block;margin-bottom:6px">🚫 Avoid Specific Time Slots</b>
+        <b class="small" style="display:block;margin-bottom:6px">Avoid Specific Time Slots</b>
         <div class="row wrap" style="gap:6px">
           ${EWU_SLOTS.map((s) => {
             const avoided = F.avoidSlots.includes(s);
@@ -620,7 +655,7 @@ export function install(ctx) {
         </div>
 
         <div>
-          <b class="small" style="display:block;margin-bottom:6px">🚫 Avoid specific time slots:</b>
+          <b class="small" style="display:block;margin-bottom:6px">Avoid specific time slots:</b>
           <div class="row wrap" style="gap:6px">
             ${EWU_SLOTS.map((s) => {
               const avoided = (P.filters.avoidSlots || []).includes(s);
@@ -1168,11 +1203,11 @@ export function install(ctx) {
                   <div class="row nowrap" style="gap:8px;align-items:center;margin-bottom:4px">
                     <b style="font-size:17px">${esc(item.code)}</b>
                     <span class="pill purple">Sec ${esc(item.sec)}</span>
-                    <span class="pill ${hasSeats ? "green pulse" : "red"}">${hasSeats ? `🟢 ${currentSeats} Seat${currentSeats > 1 ? "s" : ""} OPEN!` : `🔴 FULL (0/${capacity})`}</span>
+                    <span class="pill ${hasSeats ? "green pulse" : "red"}">${hasSeats ? `${currentSeats} Seat${currentSeats > 1 ? "s" : ""} OPEN!` : `FULL (0/${capacity})`}</span>
                   </div>
                   <div class="small ellipsis" style="color:var(--text)">${esc(item.title || course?.title || "")}</div>
                   <div class="xs muted mt-xs">${icon("user", "sm")} ${esc(ctx.facName(fac))} ${timeStr ? `· ${icon("calendar", "sm")} ${esc(timeStr)}` : ""} ${sec?.room ? `· ${icon("room", "sm")} ${esc(sec.room)}` : ""}</div>
-                  ${hasSeats ? `<div class="mt-s"><a class="btn sm primary" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Register on Portal Now</a></div>` : `<p class="xxs muted mt-xs" style="margin:4px 0 0">📡 Radar pinging EWU servers. You will be alerted instantly when seats drop.</p>`}
+                  ${hasSeats ? `<div class="mt-s"><a class="btn sm primary" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Register on Portal Now</a></div>` : `<p class="xxs muted mt-xs" style="margin:4px 0 0">Radar pinging EWU servers. You will be alerted instantly when seats drop.</p>`}
                 </div>
                 <div class="row nowrap" style="gap:6px">
                   <button class="btn sm icon-only ghost" data-radar-rm="${esc(item.code)}|${esc(item.sec)}" aria-label="Remove ${esc(item.code)} Sec ${esc(item.sec)} from radar">${icon("trash")}</button>
@@ -1292,7 +1327,7 @@ export function install(ctx) {
     });
 
     $("#radar-test-alert", el)?.addEventListener("click", () => {
-      const title = "🚨 Seat Alert: CSE103 Sec 01!";
+      const title = "Seat alert: CSE103 Sec 01!";
       const body = "1 seat just opened up (1/35)! Tap to register before it fills.";
       toast(title, "success", body);
       if ("Notification" in window) {
@@ -1395,15 +1430,15 @@ export function install(ctx) {
             <span class="pill purple" id="tg-target-pill">Target: ${target.toFixed(2)}</span>
           </div>
           <div class="row wrap mt-s" style="gap:6px">
-            <button class="chip ${target === 3.90 ? "primary" : ""}" data-set-target="3.90">🏆 100% Waiver (3.90)</button>
-            <button class="chip ${target === 3.75 ? "primary" : ""}" data-set-target="3.75">🥇 50% Waiver (3.75)</button>
-            <button class="chip ${target === 3.50 ? "primary" : ""}" data-set-target="3.50">🥈 20% Waiver (3.50)</button>
-            <button class="chip ${target === 3.80 ? "primary" : ""}" data-set-target="3.80">🎯 3.80</button>
-            <button class="chip ${target === 3.65 ? "primary" : ""}" data-set-target="3.65">🎯 3.65</button>
+            <button class="chip ${target === 3.90 ? "primary" : ""}" data-set-target="3.90">${icon("trophy", "sm")} 100% waiver (3.90)</button>
+            <button class="chip ${target === 3.75 ? "primary" : ""}" data-set-target="3.75">${icon("award", "sm")} 50% waiver (3.75)</button>
+            <button class="chip ${target === 3.50 ? "primary" : ""}" data-set-target="3.50">${icon("award", "sm")} 20% waiver (3.50)</button>
+            <button class="chip ${target === 3.80 ? "primary" : ""}" data-set-target="3.80">${icon("target", "sm")} 3.80</button>
+            <button class="chip ${target === 3.65 ? "primary" : ""}" data-set-target="3.65">${icon("target", "sm")} 3.65</button>
           </div>
           <div class="row nowrap mt" style="gap:8px;align-items:center">
             <button class="btn sm icon-only ghost" id="tg-step-down" title="Decrease target" aria-label="Decrease target">${icon("minus")}</button>
-            <input type="range" class="grow" id="tg-slider" min="2.50" max="4.00" step="0.05" value="${target}">
+            <input type="range" class="grow" id="tg-slider" aria-label="Goal CGPA" min="2.50" max="4.00" step="0.05" value="${target}">
             <button class="btn sm icon-only ghost" id="tg-step-up" title="Increase target" aria-label="Increase target">${icon("plus")}</button>
             <b class="num" id="tg-target-val" style="font-size:18px;min-width:44px;text-align:right">${target.toFixed(2)}</b>
           </div>

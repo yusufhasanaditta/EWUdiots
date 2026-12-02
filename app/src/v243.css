@@ -1,0 +1,18 @@
+/* v2.43: Study Library ratings and link files, Advising Assist. */
+.ftype.link { background: #0ea5e9; }
+
+.v-stars { display: flex; gap: 2px; flex: none; }
+.v-stars[aria-busy="true"] { opacity: .55; }
+.v-star { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: none; color: var(--muted, #94a3b8); cursor: pointer; transition: transform .16s ease, color .16s ease; }
+.v-star[aria-pressed="true"] { color: #f59e0b; }
+.v-star svg { width: 24px; height: 24px; }
+.v-star:active { transform: scale(.9); }
+.v-star:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Advising Assist result list */
+.aa-list { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.aa-list li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.aa-list li .grow { min-width: 0; overflow-wrap: anywhere; }
+/* CGPA targeter slider: the track was 16px tall, too small to grab on a phone. */
+#tg-slider { min-height: 44px; accent-color: var(--primary); cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .v-star { transition: none; } }

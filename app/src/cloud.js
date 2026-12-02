@@ -290,6 +290,17 @@ export async function myVotes(userId) {
   need();
   return new Set((ok(await sb.from("resource_votes").select("resource_id").eq("user_id", userId)) || []).map((v) => v.resource_id));
 }
+/* Peer rating, 1–5 stars (0 removes yours). */
+export async function rateResource(userId, id, stars) {
+  need();
+  if (stars) ok(await sb.from("resource_ratings").upsert({ resource_id: id, user_id: userId, stars }));
+  else ok(await sb.from("resource_ratings").delete().eq("resource_id", id).eq("user_id", userId));
+}
+/* Advising Assist: has an admin let this account use it? */
+export async function autoAdviseAllowed(userId) {
+  need();
+  return Boolean((ok(await sb.from("auto_advise_access").select("user_id").eq("user_id", userId).maybeSingle()) || null));
+}
 /* Course materials: shared files and links per course, tagged with teacher, section, semester and topic. */
 export async function listMaterials({ course = "", faculty = "" } = {}) {
   need();

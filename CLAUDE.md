@@ -26,7 +26,7 @@ Capacitor, backed by Supabase (Postgres + Auth + Storage + Realtime), hosted on 
   Data goes through `src/clubs/api.js` only; cache with `store.use(key, loader, { ttl })` and `store.invalidate`.
 - Pure logic (parsers, the assistant's matchers, merging) lives in its own module with no DOM access, so it can be tested.
 - TypeScript, step by step: new modules are `.ts` (strict, erasable syntax only: no `enum`/`namespace`), imported with the
-  `.ts` extension. Typed so far: `drop.ts`, `motion.ts`, `tide.ts`, `kicons.ts`, `pie.ts`, `charts.ts`, `gestures.ts`, `clubs/health.ts`. Move a `.js` file to `.ts` when you change it a lot;
+  `.ts` extension. Typed so far: `drop.ts`, `motion.ts`, `tide.ts`, `kicons.ts`, `pie.ts`, `charts.ts`, `gestures.ts`, `clubs/health.ts`, `advising.ts`. Move a `.js` file to `.ts` when you change it a lot;
   Vercel `api/` handlers and what they import stay `.js`.
 - CSS: base `styles.css`, `mobile.css`, `clubs/clubs*.css`, then one file per release (`v2NN.css`, imported last in
   `main.js`). The minifier may reorder same-specificity rules: if a newer rule must beat an older one, make it more specific.
