@@ -267,7 +267,7 @@ export function install(ctx) {
   let advise = null;
   const pinLabel = (p) => `${esc(p.code)} · Sec ${esc(p.sec)}`;
   function adviseResultView() {
-    const r = advise.result, why = (p) => { const a = r.added.find((x) => x.code === p.code && x.sec === p.sec); return r.notFound.some((x) => x.code === p.code && x.sec === p.sec) ? "This section isn't in the portal's list." : a && !a.ok ? (a.msg || `The portal answered ${a.status || "with an error"}.`) : a?.msg || "The portal didn't list it after adding. The section may be full or clash with another course."; };
+    const r = advise.result, why = (p) => { const a = r.added.find((x) => x.code === p.code && x.sec === p.sec); return r.notFound.some((x) => x.code === p.code && x.sec === p.sec) ? "This section isn't open to you on the portal. Pick another section in the planner." : a ? a.msg || (a.ok ? "Added, but it didn't show in your selected list. Check on the portal." : "The portal didn't add it.") : r.stopped || "Not tried."; };
     return `${brandHead("#/planner")}<div style="max-width:560px;margin:0 auto">
       <div class="ps-hero"><span class="ps-lock">${icon(r.missing.length ? "alert" : "checkc")}</span><div><h1>${r.missing.length ? `${r.done.length} of ${r.done.length + r.missing.length} added` : "All your sections are added"}</h1><p class="muted">Read back from your advising list on the portal. Check it on the portal before advising closes.</p></div></div>
       <section class="card mt"><ul class="aa-list">${r.done.map((p) => `<li><span class="itile sm green">${icon("check", "sm")}</span><b class="grow">${pinLabel(p)}</b><span class="pill green">Added</span></li>`).join("")}
@@ -316,15 +316,15 @@ export function install(ctx) {
       e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), b = e.target.querySelector("button.primary");
       portal.id = String(f.id || "").trim(); busy(b, true, "Signing in…");
       const useSaved = Boolean(portal.saved?.saved && portal.saved.id === portal.id && !f.password);
+      const P0 = S().planner, { picks, unpinned } = planPicks(P0.courses, P0.pins || {});
+      const stop = advise && (cfgProblem(ctx.content.data.settings.autoadvise) || (ctx.C.autoAdvise !== true ? "Your account doesn't have Advising Assist. Ask an admin." : !picks.length ? "Pin a section for each course in the planner first." : ""));
+      if (stop) { busy(b, false); portal.error = stop; ctx.rerender(); return; }
       try {
         if (portal.st.login !== false) await portalSignIn(P, { id: portal.id, password: f.password, answer: f.answer, useSaved });
         if (f.remember && f.password) P.rememberLogin({ username: portal.id, password: f.password }).then(() => { portal.saved = { id: portal.id, saved: true }; }).catch(() => {});
         if (advise) {
-          const P0 = S().planner, cfg = ctx.content.data.settings.autoadvise, { picks, unpinned } = planPicks(P0.courses, P0.pins || {});
-          const stop = cfgProblem(cfg) || (ctx.C.autoAdvise !== true ? "Your account doesn't have Advising Assist. Ask an admin." : !picks.length ? "Pin a section for each course in the planner first." : "");
-          if (stop) throw new Error(stop);
           busy(b, true, "Adding your sections…");
-          const res = await runAssist(P, picks, cfg);
+          const res = await runAssist(P, picks);
           await P.close().catch(() => {});
           Object.assign(portal, { st: null, steps: {}, error: "" }); advise.result = { ...res, unpinned };
           ctx.logEvent?.("Academic", "calcheck", res.missing.length ? "orange" : "green", "Advising Assist", `${res.done.length} of ${picks.length} sections added`, "#/planner");

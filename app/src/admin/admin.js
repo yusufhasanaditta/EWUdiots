@@ -19,7 +19,6 @@ import { BLOCKS, floorsOf, floorLabel, parseRoom } from "../campus-data.js";
 import { supabaseBackend, demoBackend } from "./backend.js";
 import { cmsViews } from "./cms.js";
 import { clubViews } from "./clubs-admin.js";
-import { cfgProblem } from "../autoadvise.ts";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -183,19 +182,15 @@ function advAssistCard(rows) {
   return `<form class="card stack mt" id="aa" style="max-width:640px"><h2 style="font-size:17px">${icon("zap", "sm")} Advising Assist</h2>
     <p class="small muted">After a student signs in to the portal on their phone and answers EWU's check, the app adds the sections pinned in their planner to their advising, then reads their list back. Only users on the list below can use it.</p>
     ${sw("aa-on", a.on, "Advising Assist on (master switch)")}
-    <label class="field">Portal add-course address<input class="input" name="path" value="${esc(a.path || "")}" placeholder="/api/Advising/…/{CourseSectionId}" spellcheck="false"><span class="xs muted">From the portal's own request when a course is added. {Field} is filled from that section's row in GetAllRoutine.</span></label>
-    <label class="field">Request body (JSON)<textarea class="input" name="body" rows="4" spellcheck="false" placeholder='{"SectionId": "{CourseSectionId}"}'>${esc(a.body ? JSON.stringify(a.body, null, 2) : "")}</textarea></label>
+    <p class="xs muted">It adds courses with the same request as the portal's own Add button, one at a time, only while advising is open for that student. Field-trip courses are left for the student to confirm.</p>
     <button class="btn primary">${icon("check")} Save Advising Assist</button></form>
     <section class="card mt" style="max-width:640px"><div class="row between wrap" style="gap:8px"><h2 style="font-size:17px">Who can use it</h2><form class="row nowrap grow" id="aa-add" style="gap:8px;max-width:420px"><input class="input grow min0" name="email" type="email" required placeholder="student@std.ewubd.edu" aria-label="Student email"><button class="btn outline">${icon("plus", "sm")} Allow</button></form></div><div id="aa-list" class="mt-s"><p class="small muted">Loading…</p></div></section>`;
 }
 function mountAdvAssist(el, again) {
   $("#aa", el).addEventListener("submit", async (e) => {
-    e.preventDefault(); const btn = e.target.querySelector("button.primary"), fd = new FormData(e.target);
-    let body; try { body = String(fd.get("body") || "").trim() ? JSON.parse(String(fd.get("body"))) : undefined; } catch { return toast("The request body isn't valid JSON", "error", "Check the quotes and braces."); }
-    const path = String(fd.get("path") || "").trim(), value = { on: $("#aa-on", el).checked, ...(path ? { path } : {}), ...(body ? { body } : {}) };
-    if (value.on && cfgProblem(value)) return toast("Can't switch it on yet", "error", path ? "The address must be a portal /api/ path that adds a course." : "Add the portal's add-course address first.");
+    e.preventDefault(); const btn = e.target.querySelector("button.primary"), value = { on: $("#aa-on", el).checked };
     busy(btn, true);
-    try { await act(value.on ? "Turned Advising Assist ON" : "Turned Advising Assist off", path, () => api.upsert("site_settings", { key: "autoadvise", value, updated_at: new Date().toISOString() })); toast(value.on ? "Advising Assist is on" : "Advising Assist is off", value.on ? "warn" : "success"); again(); }
+    try { await act(value.on ? "Turned Advising Assist ON" : "Turned Advising Assist off", "", () => api.upsert("site_settings", { key: "autoadvise", value, updated_at: new Date().toISOString() })); toast(value.on ? "Advising Assist is on" : "Advising Assist is off", value.on ? "warn" : "success"); again(); }
     catch (err) { toast(err.message, "error"); busy(btn, false); }
   });
   const list = $("#aa-list", el), draw = async () => {
