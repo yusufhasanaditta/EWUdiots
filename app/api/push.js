@@ -20,6 +20,7 @@ export default async function handler(req, res) {
 
   const { title, body = "", url = "#/notifications", user_id = null } = req.body || {};
   if (!title || typeof title !== "string") return res.status(400).json({ error: "title required" });
+  if (user_id !== null && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(user_id))) return res.status(400).json({ error: "user_id must be a user id" });
   const link = String(url).startsWith("http") ? url : `/app.html${String(url).startsWith("#") ? url : "#" + url}`;
   const payload = JSON.stringify({ title: title.slice(0, 120), body: String(body).slice(0, 300), url: link, tag: "ewudiots" });
 
