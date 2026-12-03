@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { planPicks, cfgProblem, sectionId, buildRequests, confirmed, addButtonArgs, runAssist, rowsScript, sendScript } from "../src/autoadvise.ts";
 
 const rows = [
-  { CourseCode: "CSE 345", SectionName: "2", SectionId: 9001 },
+  { RoutineId: 1, TimeSlotId: 3, CourseCode: "CSE 345", SectionName: 2, SectionId: 9001, SeatCapacity: 40, SeatTaken: 12 },
+  { RoutineId: 2, TimeSlotId: 7, CourseCode: "CSE 345", SectionName: 2, SectionId: 9001, SeatCapacity: 40, SeatTaken: 12 },
   { CourseCode: "MAT205", SectionName: "01", Id: 9002 },
 ];
 
@@ -54,6 +55,7 @@ async function inPortal(script: string, api: Record<string, unknown>, html = "")
   g.fetch = async (url: string, o: { body?: string } = {}) => {
     sent.push({ url, body: o.body ? JSON.parse(o.body) : undefined });
     const v = url === "/Home/Advising" ? html : api[url.replace("/api/Advising/", "")];
+    if (v === 401) return { ok: false, status: 401, json: async () => ({}), text: async () => "" };
     return { ok: v !== undefined, status: v === undefined ? 404 : 200, json: async () => v, text: async () => String(v ?? "") };
   };
   try {
@@ -67,7 +69,7 @@ test("rowsScript stops when advising is closed, else returns matching rows from 
   const closed = await inPortal(rowsScript(["CSE345"]), { CheckFlowChartOpenStatusNew: { IsSuccess: true, Result: "2" } });
   assert.match(closed.out.closed, /last date/i);
   const open = await inPortal(rowsScript(["CSE345", "MAT205"]), {
-    CheckFlowChartOpenStatusNew: { IsSuccess: true, Result: "1" }, GetAllRoutine: [rows[0], { CourseCode: "ENG101" }], GetFGradeList: [rows[1]], GetDDplusGradeList: [], GetRetakableGradeList: [],
+    CheckFlowChartOpenStatusNew: { IsSuccess: true, Result: "1" }, GetAllRoutine: [rows[0], { CourseCode: "ENG101" }], GetFGradeList: [rows[2]], GetDDplusGradeList: [], GetRetakableGradeList: [],
   }, `<a ng-click="AddFlowChartSubject(item.SectionId, 0)">Add</a>`);
   assert.deepEqual(open.out.rows.map((r: { CourseCode: string }) => r.CourseCode), ["CSE 345", "MAT205"]);
   assert.equal(open.out.button, "AddFlowChartSubject(item.SectionId, 0)");
@@ -97,4 +99,15 @@ test("runAssist drives both page scripts through the bridge", async () => {
   assert.equal(n, 2);
   assert.deepEqual(r.done, [{ code: "CSE345", sec: "2" }]);
   assert.deepEqual(r.notFound, [{ code: "PHY109", sec: "1" }]);
+});
+
+test("an expired portal session stops with a sign-in-again message", async () => {
+  const rows401 = await inPortal(rowsScript(["CSE345"]), { CheckFlowChartOpenStatusNew: 401 });
+  assert.match(rows401.out.error, /signed you out/);
+  const body = { SectionId: 9001, RulesByPass: 0 as const, isUndo: 0, isWarningCourse: 0 as const };
+  const out = await inPortal(sendScript([{ code: "CSE345", sec: "2", body }]), { CheckMultipleLoggedIn: "1", AddStudentAdvising: { IsSuccess: false, islogout: true }, GetAdvisingData: [] });
+  assert.match(out.out.error, /signed you out/);
+  assert.deepEqual(out.out.added, []);
+  const gone = await inPortal(sendScript([{ code: "CSE345", sec: "2", body }]), { CheckMultipleLoggedIn: 401, GetAdvisingData: [] });
+  assert.match(gone.out.error, /signed you out/);
 });

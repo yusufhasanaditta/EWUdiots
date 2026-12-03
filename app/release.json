@@ -1,12 +1,12 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
+    "Advising Assist now tells you when the portal has signed you out, so you can sign in again and retry",
     "Advising slot: see your Spring 2027 advising time from your credits, with a reminder 15 minutes before",
     "Study Library: rate notes and past papers 1–5 stars, Best first sort, semester filter, smarter search",
     "Advising Assist (invited students): sign in, answer the sum, and your pinned sections are added like the Add button",
     "Fixed shared links in the Study Library showing as broken 1 KB PDFs",
-    "Planner filters now also filter the course list: full, early, time range, days off and avoided slots",
-    "Fixed cut-off buttons and chips in Book Exchange, and missing icons across new screens"
+    "Planner filters now also filter the course list: full, early, time range, days off and avoided slots"
   ],
   "minVersion": "2.42.0",
   "extension": "1.8.0"

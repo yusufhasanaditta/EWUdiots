@@ -3,6 +3,7 @@
    then read their selected courses back to show what really got added. Pure logic plus two page scripts.
    Portal flow (portal.ewubd.edu/Assets/js/AngularJs/AdvisingStudentController.js):
      GET  /api/Advising/CheckFlowChartOpenStatusNew  → { IsSuccess, Result: "1" open | "2"/"3" add date over | other: F grades first }
+     Session is the login cookie only; 401 or islogout means signed out. Rows: one per time slot, SectionId + SectionName (number).
      GET  /api/Advising/GetAllRoutine (Recommended), GetFGradeList, GetDDplusGradeList, GetRetakableGradeList → section rows
      GET  /api/Advising/CheckMultipleLoggedIn → "1" when this is the only session
      POST /api/Advising/AddStudentAdvising { SectionId, RulesByPass: 0, isUndo, isWarningCourse: 0 } → { IsSuccess, Message, isWarningCourse }
@@ -59,10 +60,12 @@ export function addButtonArgs(html: string): { field: string; undo: unknown } {
   return { field: m?.[1] || "", undo: /^\d+$/.test(u) ? Number(u) : /^(true|false)$/.test(u) ? u === "true" : 0 };
 }
 
+const SIGNED_OUT = "The portal signed you out. Sign in again and try once more.";
+
 /* Page script 1: is advising open for this student, the Add button's arguments, and the section rows for these courses. */
 export const rowsScript = (codes: string[]): string => `(() => { window.__ewud = null; (async () => {
-  const want = new Set(${JSON.stringify(codes.map(norm))}), N = (s) => String(s == null ? "" : s).toUpperCase().replace(/\\s+/g, "");
-  const get = async (u) => { const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json, text/plain, */*" } }); if (!r.ok) throw new Error("The portal didn't answer (" + r.status + ")"); return r.json(); };
+  const OUT = ${JSON.stringify(SIGNED_OUT)}, want = new Set(${JSON.stringify(codes.map(norm))}), N = (s) => String(s == null ? "" : s).toUpperCase().replace(/\\s+/g, "");
+  const get = async (u) => { const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json, text/plain, */*" } }); if (r.status === 401) throw new Error(OUT); if (!r.ok) throw new Error("The portal didn't answer (" + r.status + ")"); return r.json(); };
   const st = await get("/api/Advising/CheckFlowChartOpenStatusNew");
   const open = st && st.IsSuccess ? String(st.Result) : "";
   if (open !== "1") { window.__ewud = JSON.stringify({ closed: open === "2" || open === "3" ? "The last date to add courses is over." : st && !st.IsSuccess ? String(st.Message || "Advising isn't open for you right now.") : open ? "The portal asks you to take your F grade courses first." : "Advising isn't open for you right now." }); return; }
@@ -80,10 +83,13 @@ export const sendScript = (reqs: Req[]): string => `(() => { window.__ewud = nul
   const hdr = { Accept: "application/json, text/plain, */*", "Content-Type": "application/json;charset=utf-8" };
   for (const q of reqs) {
     try {
-      const one = await (await fetch("/api/Advising/CheckMultipleLoggedIn", { credentials: "include", headers: hdr })).json().catch(() => "");
+      const c = await fetch("/api/Advising/CheckMultipleLoggedIn", { credentials: "include", headers: hdr });
+      if (c.status === 401) { out.error = ${JSON.stringify(SIGNED_OUT)}; break; }
+      const one = await c.json().catch(() => "");
       if (String(one) !== "1") { out.error = "The portal is open somewhere else too. Sign out there and try again."; break; }
       const r = await fetch("/api/Advising/AddStudentAdvising", { method: "POST", credentials: "include", headers: hdr, body: JSON.stringify(q.body) });
       const d = await r.json().catch(() => ({}));
+      if (r.status === 401 || d.islogout) { out.error = ${JSON.stringify(SIGNED_OUT)}; break; }
       const warn = !d.IsSuccess && String(d.isWarningCourse) === "1";
       out.added.push({ code: q.code, sec: q.sec, ok: !!d.IsSuccess, warning: warn, msg: warn ? "This course has a mandatory field trip. Add it on the portal yourself to confirm." : clean(d.Message) || (r.ok ? "" : "The portal answered " + r.status) });
     } catch (e) { out.added.push({ code: q.code, sec: q.sec, ok: false, msg: clean(e.message || e) }); }
