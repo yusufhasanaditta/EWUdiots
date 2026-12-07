@@ -1,12 +1,11 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "Security: teacher reviews can now only be changed by the student who wrote them",
-    "Advising Assist now tells you when the portal has signed you out, so you can sign in again and retry",
-    "Advising slot: see your Spring 2027 advising time from your credits, with a reminder 15 minutes before",
-    "Study Library: rate notes and past papers 1–5 stars, Best first sort, semester filter, smarter search",
-    "Advising Assist (invited students): sign in, answer the sum, and your pinned sections are added like the Add button",
-    "Fixed shared links in the Study Library showing as broken 1 KB PDFs"
+    "New Attendance page: your official portal attendance, class by class, and how many classes you can still miss",
+    "Routine: pick any semester, including next semester once you have advised",
+    "Advising Planner: live seats for every department from your portal sync",
+    "Fees: the portal's own current due, closing balance and every transaction",
+    "Security: teacher reviews can now only be changed by the student who wrote them"
   ],
   "minVersion": "2.42.0",
   "extension": "1.8.0"

@@ -3,7 +3,8 @@
 import { readText, isImageFile } from "./ocr.js";
 import { start as portalStart, signIn as portalSignIn, readAll as portalRead, STEPS as PORTAL_STEPS } from "./portalsync.js";
 import { runAssist, planPicks, cfgProblem } from "./autoadvise.ts";
-import { apiToParsed } from "./parser.js";
+import { apiToParsed, normSemester } from "./parser.js";
+import { attendanceFrom, ledgerFrom, offeredCourses, marksFromPortal } from "./portaldata.ts";
 
 export function install(ctx) {
   const { pages, icon, esc, uid, $, $$, toast, busy } = ctx;
@@ -131,13 +132,13 @@ export function install(ctx) {
     return (times >= 3 && (r.routine.length + r.offered.length) * 2 < times - 1) || (codes >= 3 && rowsOf(r) < codes * 0.6);
   };
   const summary = (r) => [r.routine.length && `${new Set(r.routine.map((x) => x.code)).size} courses`, r.grades.length && `${r.grades.length} grades`, r.payments.schedule.length && `${r.payments.schedule.length} fee deadline${r.payments.schedule.length > 1 ? "s" : ""}`,
-    r.offered.length && `${r.offered.length} offered sections`, r.history && Object.keys(r.history).length > 1 && `${Object.keys(r.history).length} semesters of classes`, r.ledger && "your fee ledger", r.curriculum?.length && `${r.curriculum.length} curriculum courses`, r.degree.length && "degree progress", Object.keys(r.profile).length && "your profile"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
+    r.offered.length && `${r.offered.length} offered sections`, r.history && Object.keys(r.history).length > 1 && `${Object.keys(r.history).length} semesters of classes`, r.ledger && "your fee ledger", r.portalAtt && "attendance", r.portalOffered && `${r.portalOffered.courses.length} offered courses with live seats`, r.curriculum?.length && `${r.curriculum.length} curriculum courses`, r.degree.length && "degree progress", Object.keys(r.profile).length && "your profile"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
   function mergeResults(list) {
     const out = ctx.mergeParsed(list);
     out.routine = out.routine.map((r) => ({ ...r, id: uid(), keep: true }));
     return out;
   }
-  const isEmptyResult = (r) => !r.routine.length && !r.offered.length && !r.grades.length && !r.degree.length && !r.payments.schedule.length && !Object.keys(r.profile).length && !Object.keys(r.rules).length && !r.recommended.length && !r.ledger && !r.curriculum?.length;
+  const isEmptyResult = (r) => !r.routine.length && !r.offered.length && !r.grades.length && !r.degree.length && !r.payments.schedule.length && !Object.keys(r.profile).length && !Object.keys(r.rules).length && !r.recommended.length && !r.ledger && !r.curriculum?.length && !r.portalAtt && !r.portalOffered;
   function finishParse(list, source, raw = "", merged = null) {
     const r = merged || mergeResults(list);
     r.source = source; r.raw = raw;
@@ -209,6 +210,25 @@ export function install(ctx) {
       pending = null; toast("Saved to your profile", "success", "Your routine, courses and progress are up to date."); ctx.go("#/home");
     });
   }
+  /* The portal's class-by-class attendance of this semester onto the app's own class list, so the estimator (ring,
+     "can miss", what-if) runs on the official record. Cancelled marks you set stay. */
+  function importPortalMarks(St) {
+    const now = St.portalAtt?.sems?.find((x) => x.sem === St.routineSem);
+    if (!now || !ctx.acal?.sessionsFor) return;
+    for (const c of now.courses) {
+      if (!c.days.length || !St.routine.some((r) => r.code === c.code)) continue;
+      const a = (St.attendance[c.code] = St.attendance[c.code] || { held: 0, missed: 0 });
+      a.marks = marksFromPortal(ctx.acal.sessionsFor(c.code), c.days, a.marks || {});
+      const m = Object.values(a.marks); a.held = m.filter((v) => v === "p" || v === "a").length; a.missed = m.filter((v) => v === "a").length;
+    }
+  }
+  /* What the portal's JSON adds beyond the class schedule: attendance, the ledger with its balance, every department's offered courses. */
+  function apiExtras(api) {
+    const sems = attendanceFrom(api?.attendance), ledger = api?.ledger ? ledgerFrom(api.ledger.rows, api.ledger.balance) : null;
+    const rows = api?.offeredAll?.length ? apiToParsed({ offered: api.offeredAll, offeredSem: api.offeredAllSem }).flatMap((x) => x.offered) : [];
+    const sem = normSemester(api?.offeredAllSem || "");
+    return { portalAtt: sems.length ? { at: new Date().toISOString(), sems } : null, ledger, portalOffered: rows.length && sem ? { sem, updated: new Date().toISOString(), courses: offeredCourses(rows) } : null };
+  }
   function applyParsed(p) {
     const s = S();
     if (s.demo) { const keep = s.study.demo ? null : s.study; const theme = s.theme; ctx.resetState(); Object.assign(ctx.S, { theme }); if (keep) ctx.S.study = keep; }
@@ -225,6 +245,8 @@ export function install(ctx) {
     if (p.history && Object.keys(p.history).length) St.history = { ...(St.history || {}), ...Object.fromEntries(Object.entries(p.history).map(([sem, rows]) => [sem, rows.map(({ id, keep, ...r }) => r)])) };
     if (p.semDates && Object.keys(p.semDates).length) St.semDates = { ...(St.semDates || {}), ...p.semDates };
     if (p.ledger) St.ledger = { ...p.ledger, at: new Date().toISOString() };
+    if (p.portalAtt) { St.portalAtt = p.portalAtt; importPortalMarks(St); }
+    if (p.portalOffered) ctx.savePortalOffered(p.portalOffered);
     if (p.curriculum?.length) St.curriculum = p.curriculum;
     if (p.grades.length) {
       const key = (g) => g.code + "|" + (g.sem || "");
@@ -282,7 +304,7 @@ export function install(ctx) {
     const st = portal.st, steps = Object.entries(portal.steps), ready = Boolean(st && (st.first || st.login === false));
     const remembered = Boolean(portal.saved?.saved && portal.saved.id === id);
     return `${brandHead("#/sync")}<div style="max-width:560px;margin:0 auto">
-      <div class="ps-hero"><span class="ps-lock">${icon("lock")}</span><div><h1>${advise ? `Add your pinned sections` : `Sign in to the <span class="hl">EWU portal</span>`}</h1><p class="muted">${advise ? "Sign in and answer EWU's check. Then the sections pinned in your planner are added to your advising, and we read your list back to confirm." : "Every semester's class schedule, grades, CGPA, offered courses, advisor and fees, read straight from portal.ewubd.edu."}</p></div></div>
+      <div class="ps-hero"><span class="ps-lock">${icon("lock")}</span><div><h1>${advise ? `Add your pinned sections` : `Sign in to the <span class="hl">EWU portal</span>`}</h1><p class="muted">${advise ? "Sign in and answer EWU's check. Then the sections pinned in your planner are added to your advising, and we read your list back to confirm." : "Every semester's class schedule, attendance, grades, CGPA, offered courses with live seats, advisor and fees, read straight from portal.ewubd.edu."}</p></div></div>
       ${steps.length ? `<section class="card mt ps-steps">${steps.map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : '<i class="spin"></i>'}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? "Read" : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("")}</section>`
       : `<form id="ps-form" class="card mt stack" novalidate autocomplete="off">
         <label class="field">Student ID<input class="input" name="id" inputmode="numeric" value="${esc(id)}" placeholder="2024-1-60-123" required></label>
@@ -335,8 +357,11 @@ export function install(ctx) {
         await P.close().catch(() => {});
         Object.assign(portal, { st: null, steps: {} });
         const list = [...apiToParsed(got.api), ...got.pages.map((pg) => ctx.parsePortalText(pg.text, pg.kind))];
-        const names = [got.api?.semesters?.length && `class schedule (${got.api.semesters.length} semesters)`, got.api?.offered?.length && "offered courses", ...got.pages.map((pg) => pg.page)].filter(Boolean);
-        const r = list.length ? finishParse(list, `EWU portal (${names.join(", ")})`) : null;
+        const ex = apiExtras(got.api), merged = mergeResults(list);
+        if (ex.ledger) merged.ledger = ex.ledger; // the portal's own balance beats the page read
+        Object.assign(merged, { portalAtt: ex.portalAtt, portalOffered: ex.portalOffered });
+        const names = [got.api?.semesters?.length && `class schedule (${got.api.semesters.length} semesters)`, (got.api?.offered?.length || ex.portalOffered) && "offered courses", ex.portalAtt && "attendance", ...got.pages.map((pg) => pg.page)].filter(Boolean);
+        const r = finishParse(list, `EWU portal (${names.join(", ")})`, "", merged);
         if (r) toast("Read from the EWU portal", "success", "Check everything and press Save.");
         else { portal.error = "Signed in, but no academic pages could be read. Try again, or use a screenshot."; ctx.rerender(); }
       } catch (x) {

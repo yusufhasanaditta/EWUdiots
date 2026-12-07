@@ -174,3 +174,23 @@ export const API = {
     { ...apiRow("MAT104", "Linear Algebra", 1, "MW 01:30PM-03:00PM", "FUB-203", "AMS", "Mr. Arif M. Sarker", 3), SeatTaken: 20, SeatCapacity: 45, SemesterName: "Spring 2027" },
     { ...apiRow("PHY109", "Engineering Physics I", 1, "TR 11:50AM-01:20PM", "FUB-501", "MZH", "Dr. M. Zahid Hossain", 4), SeatTaken: 30, SeatCapacity: 40, SemesterName: "Spring 2027" }]
 };
+
+/* Offered Courses (every department), Attendance History and the ledger, as the portal's JSON. FAKE data; the private
+   fields (name, father's name, mobile) must be stripped before anything leaves the page. */
+const offRow = (code, sec, slot, room, ini, taken, cap) => ({ ...apiRow(code, code, sec, slot, room, ini, "Fake Faculty", 3), SeatTaken: taken, SeatCapacity: cap });
+const ok = (Result) => ({ IsSuccess: true, Message: null, Result });
+Object.assign(API, {
+  "/api/utility/GetAllAcademicDepartments": [{ DepartmentId: 1, DepartmentName: "Department of CSE" }, { DepartmentId: 2, DepartmentName: "Department of Mathematics" }],
+  "/api/utility/GetAllOfferedCoursesBySemAndDept?deptid=1&semesterid=51": [offRow("CSE200", 12, "M 01:30 PM - 03:30 PM", "436 (Competitive Programming Lab)", "ABC", 28, 35), offRow("CSE110", 1, "ST 08:30AM-10:00AM", "AB2-702", "NHR", 39, 40)],
+  "/api/utility/GetAllOfferedCoursesBySemAndDept?deptid=2&semesterid=51": [offRow("MAT104", 1, "MW 01:30PM-03:00PM", "FUB-203", "AMS", 21, 45)],
+  "/api/StudentClassAttendance/GetSemestersForStudent": ok([{ SemesterId: 50, SemesterName: "Fall 2026" }, { SemesterId: 49, SemesterName: "Summer 2026" }]),
+  "/api/StudentClassAttendance/GetCoursesForStudentSemester?semesterId=50": ok([{ SectionId: 701, SemesterId: 50, CourseCode: "CHE109", CourseName: "Engineering Chemistry I", SectionName: 6, TotalClasses: 4, PresentCount: 3, AbsentCount: 1, AttendancePercentage: 75, StudentName: STUDENT.name, MobileNo: "1711000999" }]),
+  "/api/StudentClassAttendance/GetCoursesForStudentSemester?semesterId=49": ok([{ SectionId: 601, SemesterId: 49, CourseCode: "CSE103", SectionName: 3, TotalClasses: 2, PresentCount: 2, AbsentCount: 0 }]),
+  "/api/StudentClassAttendance/GetStudentCourseAttendanceMatrix?sectionId=701&semesterId=50": ok({ Dates: ["2026-09-08T00:00:00", "2026-09-10T00:00:00", "2026-09-15T00:00:00", "2026-09-17T00:00:00"], Cells: [true, true, false, true], TotalClasses: 4, PresentCount: 3, AbsentCount: 1, AttendancePercentage: 75, StudentName: STUDENT.name }),
+  "/api/StudentClassAttendance/GetStudentCourseAttendanceMatrix?sectionId=601&semesterId=49": ok({ Dates: ["2026-06-01T00:00:00", "2026-06-03T00:00:00"], Cells: [true, true] }),
+  "/api/StudentLedger/GetStudentLedgerByStudentId": [
+    { VoucherDate: "2026-09-01T00:00:00", SemesterName: "Fall 2026", VoucherType: "Bill", Particulars: "Tuition fee", Debit: 60000, Credit: 0, StudentName: STUDENT.name, FatherName: "Abdul Karim" },
+    { VoucherDate: "2026-09-02T00:00:00", SemesterName: "Fall 2026", VoucherType: "Waiver", Particulars: "Merit scholarship", Debit: 0, Credit: 5000 },
+    { VoucherDate: "2026-09-20T00:00:00", SemesterName: "Fall 2026", VoucherType: "Money Receipt", Particulars: "Bank", Debit: 0, Credit: 25000 }],
+  "/api/StudentLedger/GetStudentClosingBalance": { Balance: "30000.00", CurrentDue: "30000.00", FirstInstallmentDate: "2026-09-24T00:00:00" }
+});

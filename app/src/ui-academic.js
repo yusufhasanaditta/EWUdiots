@@ -13,10 +13,23 @@ export function install(ctx) {
   const DS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   /* ═════════════ ROUTINE ═════════════ */
-  let rView = "grid", rWeek = 0, rDay = new Date().getDay();
+  let rView = "grid", rWeek = 0, rDay = new Date().getDay(), rSem = "";
+  /* Every semester the portal has a class schedule for (newest first), and a picker when there's more than one. */
+  const routineSems = (St) => [...new Set([St.routineSem, ...Object.keys(St.history || {}).filter((k) => St.history[k]?.length)].filter(Boolean))].sort((a, b) => ctx.semesterKey(b) - ctx.semesterKey(a));
+  const semPicker = (St) => { const list = routineSems(St); return list.length > 1 ? `<select class="select sm" id="r-sem" aria-label="Semester">${list.map((x) => `<option value="${esc(x)}" ${x === (rSem || St.routineSem) ? "selected" : ""}>${esc(x.replace("-", " "))}${x === St.routineSem ? " (current)" : ctx.semesterKey(x) > ctx.semesterKey(St.routineSem) ? " (next)" : ""}</option>`).join("")}</select>` : ""; };
+  /* Another semester's schedule from the portal: read only, by weekday, with each course's section and faculty. */
+  function otherSemester(St, sem) {
+    const rows = St.history[sem], blocks = ctx.expand(rows.map((r, i) => ({ ...r, id: r.id || `h${i}` }))), next = ctx.semesterKey(sem) > ctx.semesterKey(St.routineSem);
+    const courses = [...new Map(rows.slice().sort((x, y) => Number(Boolean(y.lab)) - Number(Boolean(x.lab))).map((r) => [r.code, r])).values()].sort((a, b) => a.code.localeCompare(b.code));
+    return `${ctx.head("My Routine", `${esc(sem.replace("-", " "))} · ${courses.length} Courses`, semPicker(St))}
+      <div class="alert r-other ${next ? "green" : "purple"}" style="margin-bottom:12px"><span class="a-ic">${icon(next ? "sparkle" : "calendar")}</span><div class="grow"><b>${next ? "Next semester, from your portal" : "A past semester, from your portal"}</b><p>${next ? "Your advised courses for " + esc(sem.replace("-", " ")) + ". They become your routine when the semester starts." : "Read only. Your current routine is unchanged."}</p></div><button class="btn sm outline" id="r-sem-back">${icon("calendar", "sm")} Current semester</button></div>
+      ${listView(blocks, true)}
+      <section class="card mt"><h2 style="margin-bottom:6px">Courses</h2>${courses.map((r) => `<div class="lrow"><span style="width:4px;height:36px;border-radius:3px;background:${ctx.colorFor(r.code)}"></span><div class="body"><b>${esc(r.code)}${r.sec ? ` · Sec ${esc(r.sec)}` : ""}</b><span>${esc(r.title || "")}${r.faculty ? ` · ${esc(ctx.facName(r.faculty))}` : ""}</span></div><span class="xs">${esc(ctx.baseRoom(r.room) || "TBA")}</span></div>`).join("")}</section>`;
+  }
   const weekStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + rWeek * 7); return d; };
   pages.routine = () => {
     const St = S();
+    if (rSem && rSem !== St.routineSem && St.history?.[rSem]?.length) return otherSemester(St, rSem);
     if (!St.routine.length) return `${ctx.head("My Routine", St.routineSem || "")}<div class="card">${ctx.empty("mascot-reading", "No Classes Yet", "Sync your Class Schedule, build one in the advising planner, or add classes by hand.",
       `<div class="row center"><a class="btn primary" href="#/sync">${icon("sync")} Sync Portal</a><button class="btn" id="add-class">${icon("plus")} Add Class</button></div>`)}</div>`;
     const blocks = ctx.expand(St.routine);
@@ -28,7 +41,7 @@ export function install(ctx) {
     const rDate = new Date(ws); rDate.setDate(ws.getDate() + W7.indexOf(rDay));
     const rOff = offOf(rDate), dayBlocks = rOff ? [] : blocks.filter((b) => b.day === rDay).sort((a, b) => a.s - b.s);
     return `${ctx.demoBanner()}<div class="d-only">${ctx.head("My Routine", `${esc(St.routineSem || "")} · ${nCourses} Courses`,
-      `${ctx.seg([["grid", "Weekly View"], ["list", "List View"]], rView, "data-rv")}<button class="btn outline" id="ics-btn">${icon("plus")} Add to Google Calendar</button>`)}
+      `${semPicker(St)}${ctx.seg([["grid", "Weekly View"], ["list", "List View"]], rView, "data-rv")}<button class="btn outline" id="ics-btn">${icon("plus")} Add to Google Calendar</button>`)}
       <div class="row between" style="margin-bottom:12px"><div class="row"><button class="btn sm icon-only neutral" id="wk-prev" aria-label="Previous week">${icon("chevL")}</button><button class="btn sm icon-only neutral" id="wk-next" aria-label="Next week">${icon("chevR")}</button><b>${range}</b></div>
         <div class="row"><button class="btn sm" id="add-class">${icon("plus")} Add Class</button><button class="btn sm" id="share-btn">${icon("share")} Share</button><button class="btn sm ${rWeek ? "" : "neutral"}" id="wk-now">${icon("calendar")} This Week</button></div></div>
       ${clashes.size ? `<div class="alert red" style="margin-bottom:12px"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Outlined classes overlap. Tap one to edit it.</p></div></div>` : ""}
@@ -37,7 +50,7 @@ export function install(ctx) {
       <div class="dtiles">${upcoming(blocks).map((b) => `<a class="dtile" href="#/course?c=${encodeURIComponent(b.code)}"><span class="itile ${ctx.toneFor(b.code)}">${icon("calendar")}</span><div class="min0"><b>${esc(b.code)}</b><span class="ellipsis" style="display:block">${esc(b.title || "")}</span><span>${b.when} · ${esc(b.room || "TBA")}</span></div></a>`).join("")}</div></div>
 
       <div class="m-only">
-        <div class="row between" style="margin:4px 0 14px"><div><h1>My Routine</h1><p class="sub muted">${esc(St.routineSem || "")} · ${nCourses} Courses</p></div><div class="row"><button class="icon-btn" id="ics-btn-m" aria-label="Add to Google Calendar">${icon("calendar")}</button><button class="icon-btn" id="r-menu" aria-label="More options">${icon("morev")}</button></div></div>
+        <div class="row between" style="margin:4px 0 14px"><div><h1>My Routine</h1><p class="sub muted">${esc(St.routineSem || "")} · ${nCourses} Courses</p>${semPicker(St) ? `<div class="mt-s">${semPicker(St)}</div>` : ""}</div><div class="row"><button class="icon-btn" id="ics-btn-m" aria-label="Add to Google Calendar">${icon("calendar")}</button><button class="icon-btn" id="r-menu" aria-label="More options">${icon("morev")}</button></div></div>
         <div class="day-chips" role="group" aria-label="Day">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<button data-day="${d}" aria-pressed="${rDay === d}">${DS[d]}<span class="dot ${blocks.some((b) => b.day === d) ? "" : "none"}"></span></button>`).join("")}</div>
         <div class="mt">${ctx.seg([["grid", `${icon("list")} List View`], ["cal", `${icon("calendar")} Calendar View`]], rView === "list" ? "grid" : rView === "grid" ? "grid" : "cal", "data-rvm", "fill")}</div>
         ${clashes.size ? `<div class="alert red mt"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Some classes overlap.</p></div></div>` : ""}
@@ -74,10 +87,12 @@ export function install(ctx) {
         ${blocks.filter((b) => b.day === d && !offOf(dateOf(d))).map((b) => `<button class="cal-blk ${clashes.has(b.id + b.day) ? "clash" : ""}" data-edit="${b.id}" style="top:${y(b.s)}px;height:${Math.max(30, (b.e - b.s) * PX - 2)}px;--cc:${ctx.colorFor(b.code)}" aria-label="${esc(b.code)} ${DS[b.day]} ${ctx.fmt12(b.s)}"><span class="tm">${ctx.fmtShort(b.s)}–${ctx.fmtShort(b.e)}</span><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b>${esc(b.room || "")}</button>`).join("")}</div>`).join("")}
     </div></div>`;
   }
-  function listView(blocks) {
-    return `<div class="grid g3">${W7.filter((d) => blocks.some((b) => b.day === d)).map((d) => { const bs = blocks.filter((b) => b.day === d).sort((a, b) => a.s - b.s); return `<section class="card"><h3>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}</h3><div class="sched mt-s">${bs.map((b) => `<button class="sitem" data-edit="${b.id}" style="--cc:${ctx.colorFor(b.code)};text-align:left;cursor:pointer;width:100%"><div class="grow min0"><span class="when">${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)}</span><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span class="xs">${esc(b.room || "TBA")} · ${esc(ctx.facName(b.faculty))}</span></div>${icon("edit", "sm")}</button>`).join("")}</div></section>`; }).join("")}</div>`;
+  function listView(blocks, ro = false) {
+    return `<div class="grid g3">${W7.filter((d) => blocks.some((b) => b.day === d)).map((d) => { const bs = blocks.filter((b) => b.day === d).sort((a, b) => a.s - b.s); return `<section class="card"><h3>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}</h3><div class="sched mt-s">${bs.map((b) => `<button class="sitem" ${ro ? "disabled" : `data-edit="${b.id}"`} style="--cc:${ctx.colorFor(b.code)};text-align:left;cursor:pointer;width:100%"><div class="grow min0"><span class="when">${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)}</span><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span class="xs">${esc(b.room || "TBA")} · ${esc(ctx.facName(b.faculty))}</span></div>${ro ? "" : icon("edit", "sm")}</button>`).join("")}</div></section>`; }).join("")}</div>`;
   }
   pages.routine.mount = (el) => {
+    $("#r-sem", el)?.addEventListener("change", (e) => { rSem = e.target.value === S().routineSem ? "" : e.target.value; ctx.rerender(); });
+    $("#r-sem-back", el)?.addEventListener("click", () => { rSem = ""; ctx.rerender(); });
     const on = (s, fn) => $$(s, el).forEach((b) => b.addEventListener("click", fn));
     on("[data-rv]", (e) => { rView = e.currentTarget.dataset.rv; ctx.rerender(); });
     on("[data-rvm]", (e) => { rView = e.currentTarget.dataset.rvm; ctx.rerender(); });
@@ -359,7 +374,7 @@ export function install(ctx) {
         <select class="select sm" id="p-time" aria-label="Time of day">${[["any", "Time"], ["morning", "Morning"], ["afternoon", "Afternoon"], ["evening", "Evening"]].map(([v, l]) => `<option value="${v}" ${pTime === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <button class="icon-btn" id="p-filter" aria-label="Filters">${icon("filter")}</button></div>
       <div class="searchbar mt">${icon("search")}<input class="input" id="p-q" type="search" placeholder="Search by course code, title or faculty…" value="${esc(pQ)}" aria-label="Search courses"></div>
-      <p class="xs mt-s">${esc((P.sem || P.offeredSem || "").replace("-", " "))} · ${Object.keys(O).length} courses offered${cat ? ` · updated ${esc(fmtUpd(cat.updated))}${cat.live ? " from ewucoursetracker.live" : ""}` : ""} · take ${L.min}–${L.max} credits${myDept ? ` · done ${passed.size}, doing ${doing.size}` : ""}</p>
+      <p class="xs mt-s">${esc((P.sem || P.offeredSem || "").replace("-", " "))} · ${Object.keys(O).length} courses offered${cat ? ` · updated ${esc(fmtUpd(cat.updated))}${cat.src === "portal" ? " from your portal sync (live seats)" : cat.live ? " from ewucoursetracker.live" : ""}` : ""} · take ${L.min}–${L.max} credits${myDept ? ` · done ${passed.size}, doing ${doing.size}` : ""}</p>
       ${show === "ewu" ? (() => { const miss = cu.planned.filter((c) => !O[c] && !O[altCode(c)] && !passed.has(c) && !doing.has(c)); return `<p class="xs mt-s">Courses your plan puts in ${esc(String(P.sem || "").replace("-", " "))}${miss.length ? `. Not offered this semester: <b>${miss.map(esc).join(", ")}</b>` : ""}. <a class="lnk" href="#/degree?tab=edited">Change your plan</a></p>`; })() : ""}
       ${cu.ok && (planCodes.length || P.courses.length) ? `<div class="pl-plan-cta mt"><div class="min0"><b>${icon("sparkle", "sm")} Routines from your degree plan</b><p class="xs">${planCodes.length ? `Add ${planCodes.length} course${planCodes.length > 1 ? "s" : ""} your plan puts in ${esc(String(P.sem || "").replace("-", " "))}, then see every clash-free routine.` : P.courses.length ? "All of this semester's planned courses are in your list. See every clash-free routine." : ""}</p></div><button class="btn primary" id="pl-from-plan">${planCodes.length ? `Build routines${P.courses.length ? " (add)" : ""}` : "See routines"} ${icon("arrow")}</button></div>` : ""}
       <div class="grid g2 mt">${codes.slice(0, 60).map(card).join("") || `<div class="card full-row">${ctx.empty("icon:search", "No results found", "Try a different keyword or department filter.", `<button class="btn" id="p-clear">Clear Filters</button>`)}</div>`}</div>
@@ -1074,7 +1089,9 @@ export function install(ctx) {
     const gw = (w - Lp - R) / items.length, bw = Math.min(26, gw * 0.3), h = (v) => ((H - T - B) * v) / max, k = (v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(Math.round(v)));
     const bar = (cx, v, cls) => `<path class="bar ${cls}" d="M${cx - bw / 2},${H - B} v${-Math.max(0, h(v) - 3)} q0,-3 3,-3 h${bw - 6} q3,0 3,3 v${Math.max(0, h(v) - 3)} z"/>`;
     return `<section class="card mt"><div class="card-h"><h2><span class="itile sm blue">${icon("receipt")}</span> Accounts ledger</h2><span class="xs">From the portal · ${ctx.fmtDate(L.at || new Date())}</span></div>
-      <div class="led-stats">${[["Billed", L.billed, ""], ["Paid", L.paid, "ok"], ["Waivers & scholarships", L.waiver, "mut"], ["Still due", L.due, L.due > 0 ? "bad" : "ok"]].map(([l, v, c]) => `<div class="${c}"><span>${l}</span><b class="num">${ctx.fmtMoney(v)}</b></div>`).join("")}</div>
+      <div class="led-stats">${[["Billed", L.billed, ""], ["Paid", L.paid, "ok"], ["Waivers & scholarships", L.waiver, "mut"], [L.currentDue !== null && L.currentDue !== undefined ? "Current due (portal)" : "Still due", L.due, L.due > 0 ? "bad" : "ok"]].map(([l, v, c]) => `<div class="${c}"><span>${l}</span><b class="num">${ctx.fmtMoney(v)}</b></div>`).join("")}</div>
+      ${L.balance !== null && L.balance !== undefined || L.firstInstallment ? `<p class="small mt-s">${L.balance !== null && L.balance !== undefined ? `Closing balance on the portal: <b class="num">${ctx.fmtMoney(L.balance)}</b>` : ""}${L.firstInstallment ? `${L.balance !== null && L.balance !== undefined ? " · " : ""}First installment by <b>${esc(ctx.fmtDate(L.firstInstallment))}</b>` : ""}</p>` : ""}
+      ${L.entries?.length ? `<details class="led-tx mt-s"><summary>${icon("receipt", "sm")} ${L.entries.length} transactions</summary><div class="mt-s">${L.entries.slice(0, 30).map((e) => `<div class="lrow"><span class="itile sm ${e.credit ? "green" : "orange"}">${icon(e.credit ? "check" : "receipt", "sm")}</span><div class="body"><b>${esc(e.type || e.note || (e.credit ? "Payment" : "Charge"))}</b><span>${esc([e.date && ctx.fmtDate(e.date), e.sem.replace("-", " "), e.type && e.note].filter(Boolean).join(" · "))}</span></div><b class="num ${e.credit ? "ok" : ""}">${e.credit ? `−${ctx.fmtMoney(e.credit)}` : ctx.fmtMoney(e.debit)}</b></div>`).join("")}</div></details>` : ""}
       <div class="viz mt" data-viz="bars"><svg viewBox="0 0 ${w} ${H}" role="img" aria-label="Billed and paid per semester"><line class="base" x1="${Lp}" x2="${w - R}" y1="${H - B}" y2="${H - B}"/>
         ${items.map((x, i) => {
       const cx = Lp + gw * (i + 0.5); return `${bar(cx - bw / 2 - 1, x.billed, "")}${bar(cx + bw / 2 + 1, x.paid + x.waiver, "s2")}<text class="ax" x="${cx}" y="${H - 9}" text-anchor="middle">${esc(x.sem.replace(/^(\w{2})\w*-(\d{2})(\d{2})$/, "$1 $3"))}</text>

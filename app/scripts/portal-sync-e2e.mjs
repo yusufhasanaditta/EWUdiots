@@ -8,12 +8,13 @@ import puppeteer from "puppeteer-core";
 import { PAGES, API, SENSITIVE, STUDENT } from "../tests/fixtures/portal-pages.mjs";
 import { start, signIn, readAll, STEPS } from "../src/portalsync.js";
 import { parsePortalText, mergeParsed, apiToParsed } from "../src/parser.js";
+import { attendanceFrom, ledgerFrom, offeredCourses } from "../src/portaldata.ts";
 
 const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const results = [], check = (n, ok, x = "") => { results.push(`${ok ? "PASS" : "FAIL"}  ${n}${x ? " — " + x : ""}`); if (!ok) process.exitCode = 1; };
 const server = http.createServer((req, res) => {
-  const path = new URL(req.url, "http://x").pathname;
-  if (API[path]) { res.writeHead(200, { "content-type": "application/json" }); return setTimeout(() => res.end(JSON.stringify(API[path])), 20); }
+  const u = new URL(req.url, "http://x"), path = u.pathname, key = API[path + u.search] ? path + u.search : path;
+  if (API[key]) { res.writeHead(200, { "content-type": "application/json" }); return setTimeout(() => res.end(JSON.stringify(API[key])), 20); }
   const html = PAGES[path]; res.writeHead(html ? 200 : 404, { "content-type": "text/html" }); res.end(html || "Not found");
 });
 await new Promise((r) => server.listen(4195, r));
@@ -57,6 +58,12 @@ try {
   const all = got.pages.map((x) => x.text).join("\n") + apiText, leaked = SENSITIVE.filter((s) => all.includes(s)).concat(apiText.includes(STUDENT.name) ? ["the name, in the JSON"] : []);
   check("nothing private leaves the portal (pages and JSON)", !leaked.length, leaked.join(", "));
 
+  const offAll = offeredCourses(apiToParsed({ offered: got.api?.offeredAll || [], offeredSem: got.api?.offeredAllSem }).flatMap((x) => x.offered));
+  check("offered courses of every department, with live seats", offAll.map((c) => c.code).join() === "CSE110,CSE200,MAT104" && offAll.find((c) => c.code === "CSE200")?.sections[0].taken === 28 && got.api.offeredAllSem === "Spring 2027", offAll.map((c) => c.code).join());
+  const att = attendanceFrom(got.api?.attendance);
+  check("attendance of each semester, class by class", att.map((s) => s.sem).join() === "Fall-2026,Summer-2026" && att[0].courses[0].pct === 75 && att[0].courses[0].days.map((d) => d.p).join() === "true,true,false,true" && att[1].courses[0].days.length === 2, JSON.stringify(att[0]?.courses[0]).slice(0, 160));
+  const led = ledgerFrom(got.api?.ledger?.rows, got.api?.ledger?.balance);
+  check("ledger from the portal's JSON: paid, waived, current due, first installment", led && led.paid === 25000 && led.waiver === 5000 && led.due === 30000 && led.firstInstallment === "2026-09-24", JSON.stringify(led && { p: led.paid, w: led.waiver, d: led.due }));
   const r = mergeParsed([...apiToParsed(got.api), ...got.pages.map((x) => parsePortalText(x.text, x.kind))], new Date("2026-10-29T10:00:00"));
   check("profile parsed", r.profile.id === STUDENT.id && r.profile.cgpa > 0 && r.profile.advisorInitial === "NAH", JSON.stringify(r.profile).slice(0, 120));
   check("this semester's routine, labs included", r.sem === "Fall-2026" && new Set(r.routine.map((x) => x.code)).size === 4 && r.routine.some((x) => x.code === "CHE109" && x.lab), `${r.sem} ${r.routine.map((x) => x.code + (x.lab ? "L" : "")).join(",")}`);

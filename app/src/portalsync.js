@@ -1,7 +1,8 @@
 /* Portal sync (Android app): sign in to portal.ewubd.edu on the phone and read the student's data.
    `bridge` is the native PortalSync plugin (android/…/PortalSyncPlugin.java): open → login → exec/read… → close.
-   1. Class schedule (every semester) and offered courses come from the portal's own JSON, the same data its Class
-      Schedule and Offered Courses pages load after a semester is picked. The script below keeps only academic fields.
+   1. Class schedule (every semester), offered courses (every department, live seats), attendance (class by class) and
+      the accounts ledger come from the portal's own JSON, the same data its pages load after a semester is picked.
+      The script below keeps only academic and fee fields, never personal ones.
    2. The other pages are found through the portal's own menu (the link's address, so EWU renaming a page doesn't break
       it), then read with the same privacy filter as the Chrome extension (src/portal-scrape.js).
    Tests drive the same steps with a fake bridge over the portal replicas in tests/fixtures/portal-pages.mjs. */
@@ -16,7 +17,7 @@ export const PORTAL_PAGES = [
   { kind: "installment", label: "Installments", menu: /instal?l?ment/i, paths: ["/Home/InstallmentPayment"], waitFor: "\\d\\.\\d{2}" },
   { kind: "ledger", label: "Accounts ledger", menu: /ledger/i, paths: ["/Home/StudentLedger"], waitFor: "Debit|Voucher" }
 ];
-export const API_STEPS = ["Class schedule, every semester", "Offered courses"];
+export const API_STEPS = ["Class schedule, every semester", "Offered courses", "Attendance"];
 export const STEPS = [...API_STEPS, ...PORTAL_PAGES.map((p) => p.label)];
 // Before these, a page with a semester picker and no table was also read the old way (fallback only).
 const SCHEDULE_PAGE = { kind: "schedule", label: API_STEPS[0], paths: ["/Home/ClassSchedule"], click: "show\\s*courses", waitFor: "Faculty\\s*Initial" };
@@ -35,6 +36,11 @@ export const API_JS = `(() => { window.__ewud = null; (async () => {
   const pick = (c) => ({ code: String(c.CourseCode || ""), name: String(c.CourseName || c.CourseTitle || ""), sec: c.SectionName == null ? "" : String(c.SectionName),
     slot: String(c.TimeSlotName || ""), room: String(c.RoomName || c.RoomCode || ""), ini: String(c.ShortName || c.FacultyShortName || ""), fac: String(c.FacultyName || ""),
     cr: c.CreditHour || c.Credit || "", grade: String(c.Grade || c.GradeLetter || c.LetterGrade || ""), taken: c.SeatTaken, cap: c.SeatCapacity });
+  // Attendance and ledger rows: plain values only, never a field about the person (name, phone, NID, address…).
+  const DENY = /student|name_?bn|father|mother|guardian|phone|mobile|email|address|nid|national|birth|blood|religion|password|token|photo|image/i;
+  const clean = (v, d) => { d = d || 0; if (v == null || typeof v !== "object") return v; if (d > 4) return null;
+    if (Array.isArray(v)) return v.slice(0, 400).map((x) => clean(x, d + 1));
+    const o = {}; for (const k of Object.keys(v)) if (!DENY.test(k)) o[k] = clean(v[k], d + 1); return o; };
   const out = { semesters: [], offered: [], offeredSem: "" };
   let sems = [];
   try { sems = await get("/api/utility/GetSemesterForDropDown"); } catch (e) { out.error = String(e.message || e); }
@@ -51,6 +57,40 @@ export const API_JS = `(() => { window.__ewud = null; (async () => {
     const all = await get("/api/Advising/GetAllRoutine");
     if (Array.isArray(all)) { out.offered = all.filter(keep).map(pick); out.offeredSem = String((all.find((c) => c && c.SemesterName) || {}).SemesterName || ""); }
   } catch (e) { out.offeredError = String(e.message || e); }
+  // Offered Courses page: every department's sections of the newest semester, with live seats.
+  try {
+    const target = sems[0], depts = await get("/api/utility/GetAllAcademicDepartments");
+    const ids = (Array.isArray(depts) ? depts : []).map((d) => d && (d.DepartmentId != null ? d.DepartmentId : d.AcademicDepartmentId != null ? d.AcademicDepartmentId : d.Id)).filter((v) => v != null);
+    const rows = [];
+    for (let i = 0; target && i < ids.length; i += 4) {
+      const part = await Promise.all(ids.slice(i, i + 4).map((id) => get("/api/utility/GetAllOfferedCoursesBySemAndDept?deptid=" + encodeURIComponent(id) + "&semesterid=" + encodeURIComponent(target.SemesterId)).catch(() => [])));
+      part.forEach((l) => { if (Array.isArray(l)) rows.push(...l.filter(keep).map(pick)); });
+    }
+    if (rows.length) { out.offeredAll = rows; out.offeredAllSem = String(target.SemesterName || ""); }
+  } catch (e) { out.offeredAllError = String(e.message || e); }
+  // Attendance History: every course of the newest semesters, class by class for the two newest.
+  const ok = (r) => (r && r.IsSuccess && r.Result ? r.Result : null);
+  try {
+    const list = ok(await get("/api/StudentClassAttendance/GetSemestersForStudent")) || [];
+    out.attendance = [];
+    for (const s of (Array.isArray(list) ? list : []).slice(0, 4)) {
+      const id = s && (s.SemesterId || s.Id); if (!id) continue;
+      const cs = ok(await get("/api/StudentClassAttendance/GetCoursesForStudentSemester?semesterId=" + encodeURIComponent(id)).catch(() => null)) || [];
+      if (!Array.isArray(cs) || !cs.length) continue;
+      const courses = [];
+      for (const c of cs) {
+        let matrix = null;
+        if (out.attendance.length < 2 && c && c.SectionId) matrix = ok(await get("/api/StudentClassAttendance/GetStudentCourseAttendanceMatrix?sectionId=" + encodeURIComponent(c.SectionId) + "&semesterId=" + encodeURIComponent(c.SemesterId || id)).catch(() => null));
+        courses.push(Object.assign(clean(c), { matrix: clean(matrix) }));
+      }
+      out.attendance.push({ name: String(s.SemesterName || s.Name || ""), courses });
+    }
+  } catch (e) { out.attendanceError = String(e.message || e); }
+  // My Accounts Ledger: every voucher, and the portal's own closing balance and current due.
+  try {
+    const L = await get("/api/StudentLedger/GetStudentLedgerByStudentId"), B = await get("/api/StudentLedger/GetStudentClosingBalance").catch(() => null);
+    out.ledger = { rows: clean(Array.isArray(L) ? L : ok(L) || []), balance: clean(B) };
+  } catch (e) { out.ledgerError = String(e.message || e); }
   window.__ewud = JSON.stringify(out);
 })().catch((e) => { window.__ewud = JSON.stringify({ error: String(e) }); }); return "started"; })()`;
 
@@ -90,7 +130,7 @@ async function readOne(bridge, p, menu) {
 }
 
 /* Read everything. onStep(label, state) with state "reading" | "done" | "skipped".
-   → { api: { semesters, offered, offeredSem } | null, pages: [{ kind, page, text }] } */
+   → { api: { semesters, offered, offeredSem, offeredAll, offeredAllSem, attendance, ledger } | null, pages: [{ kind, page, text }] } */
 export async function readAll(bridge, onStep = () => {}) {
   const out = { api: null, pages: [] };
   let menu = [];
@@ -98,7 +138,7 @@ export async function readAll(bridge, onStep = () => {}) {
 
   API_STEPS.forEach((l) => onStep(l, "reading"));
   try {
-    const r = await bridge.exec({ script: API_JS, waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || ''", timeout: 90000 });
+    const r = await bridge.exec({ script: API_JS, waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || ''", timeout: 180000 });
     out.api = JSON.parse(r.result || "null");
   } catch { out.api = null; }
   if (!out.api?.semesters?.length) {
@@ -107,7 +147,8 @@ export async function readAll(bridge, onStep = () => {}) {
     if (d) out.pages.push({ kind: "schedule", page: d.page || "Class Schedule", text: d.text });
     onStep(API_STEPS[0], d ? "done" : "skipped");
   } else onStep(API_STEPS[0], "done");
-  onStep(API_STEPS[1], out.api?.offered?.length ? "done" : "skipped");
+  onStep(API_STEPS[1], out.api?.offered?.length || out.api?.offeredAll?.length ? "done" : "skipped");
+  onStep(API_STEPS[2], out.api?.attendance?.length ? "done" : "skipped");
 
   for (const p of PORTAL_PAGES) {
     onStep(p.label, "reading");

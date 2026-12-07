@@ -28,6 +28,7 @@ import "./v236.css";
 import "./v238.css";
 import "./v239.css";
 import "./v243.css";
+import "./v244.css";
 import { start as startDropdowns } from "./dropdown.js";
 import { parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey } from "./parser.js";
 import { toPlanner, courseChanges } from "./offered.js";
@@ -58,6 +59,7 @@ import { install as installMaterials } from "./ui-materials.js";
 import { install as installClassroom } from "./ui-classroom.js";
 import { install as installInsights } from "./ui-insights.js";
 import { install as installAttendance } from "./ui-attendance.js";
+import { install as installPortalAtt } from "./ui-portal-att.js";
 import { install as installSecurity } from "./ui-security.js";
 import { install as installClubs } from "./clubs/index.js";
 import { install as installMotion } from "./motion.ts";
@@ -122,12 +124,22 @@ let dirP = null;
    They are big, so they stay in memory and never go into the saved state. catalog[sem] = { updated, live, courses, planner } */
 const catalog = {}, catalogP = {};
 let catalogIdx = null;
+/* Every department's offered courses from the student's own portal sync (live seats). Kept on this phone only, apart
+   from the saved state: 800+ courses would bloat the cloud backup (see the 2.38.0 note above). */
+const PORTAL_OFFERED = "ewudiots.offered.portal";
+const portalOffered = () => { try { const j = JSON.parse(localStorage.getItem(PORTAL_OFFERED) || "null"); return j?.sem && j.courses?.length ? j : null; } catch { return null; } };
+function savePortalOffered(list) {
+  try { localStorage.setItem(PORTAL_OFFERED, JSON.stringify(list)); } catch (e) { console.warn("Couldn't keep the offered courses on this device", e); return; }
+  catalogIdx = null; delete catalogP[list.sem]; delete catalog[list.sem]; loadOffered(list.sem);
+}
 const loadOfferedIndex = () => (catalogIdx = catalogIdx || Promise.all([
   fetch("/data/offered/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   cloud.offeredIndex().catch(() => [])
 ]).then(([a, b]) => {
   const m = new Map((a.semesters || []).map((x) => [x.sem, x]));
   for (const r of b) m.set(r.sem, { ...m.get(r.sem), sem: r.sem, courses: r.courses, live: true });
+  const po = portalOffered();
+  if (po && !m.has(po.sem)) m.set(po.sem, { sem: po.sem, courses: po.courses.length, portal: true });
   return (C.offeredSems = [...m.values()].sort((x, y) => semesterKey(y.sem) - semesterKey(x.sem)));
 }));
 // Titles and credits from the student's own curriculum, grades and routine (the list itself has neither).
@@ -139,10 +151,14 @@ function loadOffered(sem) {
   if (!sem) return Promise.resolve(null);
   return (catalogP[sem] = catalogP[sem] || (async () => {
     const [file, live] = await Promise.all([fetch(`/data/offered/${sem}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null), cloud.offeredList(sem).catch(() => null)]);
-    const useLive = live?.data?.courses?.length && (!file || new Date(live.data.updated) >= new Date(file.updated));
-    const list = useLive ? live.data : file;
-    if (!list?.courses?.length) { delete catalogP[sem]; return null; }
-    catalog[sem] = { updated: list.updated, live: Boolean(useLive), courses: list.courses,
+    // The newest of: the list shipped with the app, the 30-minute import, your own portal sync.
+    // A portal list missing departments (some failed to load) must not hide the courses the other lists have.
+    const po = portalOffered(), full = Math.max(file?.courses?.length || 0, live?.data?.courses?.length || 0);
+    const mine = po?.sem === sem && po.courses.length >= 0.7 * full ? { ...po, src: "portal" } : null;
+    const list = [file && { ...file, src: "file" }, live?.data?.courses?.length && { ...live.data, src: "tracker" }, mine].filter((x) => x?.courses?.length)
+      .sort((a, b) => new Date(b.updated) - new Date(a.updated))[0];
+    if (!list) { delete catalogP[sem]; return null; }
+    catalog[sem] = { updated: list.updated, live: list.src === "tracker", src: list.src, courses: list.courses,
       planner: toPlanner(list.courses, (code) => courseInfo(code).title, (c) => courseInfo(c.code).cr || c.cr) };
     facCache = null; watchPlanned(sem);
     if (["planner", "plan", "combos", "home", "faculty", "seatradar"].includes(currentRoute)) rerender();
@@ -368,6 +384,7 @@ const NAV = [
   { id: "routine", label: "Routine", icon: "calendar", roles: "s" },
   { id: "planner", label: "Advising Planner", icon: "calcheck", roles: "s" },
   { id: "courses", label: "Courses", icon: "book", roles: "s" },
+  { id: "attendance", label: "Attendance", icon: "checkc", roles: "s" },
   { id: "grades", label: "CGPA", icon: "grid", roles: "s" },
   { id: "insights", label: "Analytics", icon: "chart", roles: "s" },
   { id: "tasks", label: "Deadlines", icon: "clipboard", roles: "s" },
@@ -902,7 +919,7 @@ async function checkSeatRadar() {
 /* ───────────── Boot ───────────── */
 const ctx = {
   get S() { return S; }, resetState, pages, save, rerender, route: () => currentRoute, go, qparam, toast, openModal, closeModal, modalHead, confirmModal, modalOpen, busy,
-  icon, esc, uid, $, $$, head, subHead, seg, art, swoosh, empty, bar, demoBanner, C, cloud, native, get study() { return study; }, loadDirectory, loadOffered, loadOfferedIndex, plannerSem, catalogOf: (sem) => catalog[sem], get campus() { return campus; }, get notices() { return notices; }, get community() { return community; }, get people() { return people; }, get events() { return events; }, get acal() { return acal; }, motion,
+  icon, esc, uid, $, $$, head, subHead, seg, art, swoosh, empty, bar, demoBanner, C, cloud, native, get study() { return study; }, loadDirectory, loadOffered, loadOfferedIndex, plannerSem, savePortalOffered, catalogOf: (sem) => catalog[sem], get campus() { return campus; }, get notices() { return notices; }, get community() { return community; }, get people() { return people; }, get events() { return events; }, get acal() { return acal; }, motion,
   // Feature-tile icon: an animated Kubai icon when there is one for this name, else the Phosphor icon.
   tileIcon: (ic, tone) => { const k = kubaiPlaceholder(ic, tone); return `<span class="itile ${tone}${k ? " ki" : ""}">${k || icon(ic)}</span>`; }, get attendance() { return attendanceUi; }, get charts() { return charts; }, get materials() { return materials; }, get sync() { return sync; }, content, FEATURES, countUp, get idcard() { return idcard; }, APP_VERSION, SITE, pushNow, pullNow, logEvent, PAGE_FEATURE, alarmsFor, upcomingAlarms, PAGES_SEARCH, ringAlarm, fmtBefore, scheduleReminders,
   afterSignIn: () => signInDone, LETTER, toMin, fmt12, fmtShort, dayIdx, expand, overlaps, toneFor, colorFor, HEX, TONES, gradePoint, cgpaOf, fmtMoney, fmtCountdown, daysUntil, fmtDate, firstName, initials, myAvatar, greeting,
@@ -928,6 +945,7 @@ events = installEvents(ctx);
 acal = installCalendar(ctx);
 startDropdowns();
 attendanceUi = installAttendance(ctx);
+ctx.portalAtt = installPortalAtt(ctx);
 installSecurity(ctx);
 installScholar(ctx);
 installClassroom(ctx);

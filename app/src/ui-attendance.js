@@ -49,7 +49,7 @@ export function install(ctx) {
 
   function legacyPanel(code, st) {
     const a = S().attendance[code] || {};
-    return `<section class="card"><div class="row nowrap" style="gap:18px">${ring(st.pct, code)}<div class="grow">${strip(st)}</div></div>
+    return `${ctx.portalAtt?.official(code) || ""}<section class="card"><div class="row nowrap" style="gap:18px">${ring(st.pct, code)}<div class="grow">${strip(st)}</div></div>
       <div class="row mt"><button class="btn primary grow" data-att="present">${icon("check")} Present</button><button class="btn danger-soft grow" data-att="absent">${icon("x")} Absent</button><button class="btn neutral" data-att="undo" aria-label="Undo last">${icon("reset")}</button></div></section>
       <div class="alert purple mt">${icon("info")}<div><b>Sync your class schedule for class-by-class attendance</b><p>With your routine and EWU's calendar we list every class (holidays skipped), so you can mark any date or class number.</p></div></div>
       <section class="card mt stack"><h3>Plan ahead</h3><label class="field">Classes planned this semester<input class="input" type="number" id="a-planned" min="1" max="60" value="${a.planned || 26}"></label>
@@ -68,7 +68,7 @@ export function install(ctx) {
     const tone = st.finalPct === null ? "" : st.finalPct >= min + 5 ? "green" : st.finalPct >= min ? "amber" : "red";
     const what = [...Array(Math.min(8, Math.max(4, st.canMiss + 3)))].map((_, k) => ({ k, v: ifMissed(st, k) }));
     const H = 120;
-    return `<section class="card att-hero"><div class="row nowrap" style="gap:18px">${ring(st.pct, code)}<div class="grow min0">${strip(st)}
+    return `${ctx.portalAtt?.official(code) || ""}<section class="card att-hero"><div class="row nowrap" style="gap:18px">${ring(st.pct, code)}<div class="grow min0">${strip(st)}
         <p class="small mt-s">${st.unmarked ? `${icon("alert", "sm")} ${st.unmarked} past class${st.unmarked === 1 ? "" : "es"} not marked yet. ` : ""}Attend the rest and you finish at <b>${st.finalPct}%</b>.</p></div></div>
       <div class="alert ${tone} mt-s">${icon(tone === "red" ? "alertc" : "calendar")}<div><b>${st.canMiss ? `You can miss ${st.canMiss} more class${st.canMiss === 1 ? "" : "es"}` : st.finalPct >= min ? "No more absences to spare" : `Below ${min}% even if you attend everything`}</b><p>${st.total} classes this semester (holidays and cancelled classes don't count). Your course needs ${min}%.</p></div></div></section>
 

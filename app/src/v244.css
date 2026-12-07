@@ -1,0 +1,24 @@
+/* v2.44: portal Attendance page, other semesters on the Routine page, ledger transactions. */
+.pa-sem { max-width: 260px; margin-top: 4px; }
+.pa-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pa-hero > div { display: grid; gap: 2px; min-width: 0; }
+.pa-hero b.num { font-size: 30px; line-height: 1.1; }
+.pa-card { display: grid; gap: 10px; border-left: 4px solid var(--cc, var(--primary)); min-width: 0; }
+.pa-card h3 { margin: 0; }
+.pa-card .ring.sm { flex: none; }
+.pa-nums { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text-3); }
+.pa-nums b { font-size: 16px; color: var(--text); }
+.pa-nums .ok b { color: var(--success-t); } .pa-nums .bad b { color: var(--error-t); }
+.pa-tip { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pa-tip.green { color: var(--success-t); } .pa-tip.red { color: var(--error-t); } .pa-tip.amber { color: var(--warning-t); }
+.pa-tip svg { flex: none; margin-top: 2px; }
+.pa-card .att-chip, .modal .att-chip { cursor: default; }
+.led-tx summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.led-tx summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+.led-tx .num.ok { color: var(--success-t); }
+.sitem[disabled] { cursor: default; opacity: 1; }
+#r-sem { min-height: 44px; max-width: 100%; }
+/* Another semester's banner: on phones the button goes under the text instead of squeezing it. */
+.alert.r-other { flex-wrap: wrap; }
+.alert.r-other > .grow { flex: 1 1 220px; min-width: 0; }
+.alert.r-other > .btn { margin-left: auto; }

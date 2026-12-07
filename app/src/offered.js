@@ -137,7 +137,7 @@ export function toPlanner(courses, title = () => "", credits = (c) => c.cr) {
       return { sec: s.sec, days: th.days, start: th.start, end: th.end, room: th.room, faculty: s.faculty, capacity: s.capacity || undefined, seats: s.capacity ? Math.max(0, s.capacity - s.taken) : undefined,
         ...(lab ? { lab: { days: lab.days, start: lab.start, end: lab.end, room: lab.room } } : {}), slots: s.slots };
     });
-    if (sections.length) { const cr = credits(c); O[c.code] = { title: title(c.code) || c.code, cr, ...(cr === c.cr && c.crGuess ? { crGuess: true } : {}), sections }; }
+    if (sections.length) { const cr = credits(c); O[c.code] = { title: title(c.code) || c.title || c.code, cr, ...(cr === c.cr && c.crGuess ? { crGuess: true } : {}), sections }; }
   }
   return O;
 }
