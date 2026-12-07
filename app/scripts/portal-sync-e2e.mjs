@@ -49,7 +49,7 @@ try {
   check("a remembered password is filled in by the phone, never by the app", typed?.useSaved === true && typed?.password === "");
   const steps = []; const got = await readAll(bridge, (l, s) => steps.push(`${l}:${s}`));
   const kinds = got.pages.map((x) => x.kind);
-  check("reads profile, grades, degree, rules, curriculum, installments and ledger", ["profile", "grades", "degree", "rules", "curriculum", "installment", "ledger"].every((k) => kinds.includes(k)), kinds.join(","));
+  check("reads profile, grades, degree, rules, curriculum and installments; the ledger page only without the JSON", ["profile", "grades", "degree", "rules", "curriculum", "installment"].every((k) => kinds.includes(k)) && !kinds.includes("ledger"), kinds.join(","));
   check("pages are found through the portal menu (grade report, curriculum, installments)", ["grades", "curriculum", "installment"].every((k) => kinds.includes(k)));
   check("progress reported for every step", STEPS.every((l) => steps.includes(`${l}:reading`) || steps.includes(`${l}:done`)), steps.join(" "));
   check("schedule of every semester the student had", got.api?.semesters?.map((s) => s.name).join("|") === "Fall 2026|Summer 2026", got.api?.semesters?.map((s) => s.name).join("|"));
@@ -71,8 +71,9 @@ try {
   check("faculty names from the portal", r.faculty.some((f) => f.init === "SNR" && /Sadia/.test(f.name)));
   check("grades parsed (report + JSON)", r.grades.some((g) => g.code === "CSE103" && g.g === "B+") && r.grades.length >= 3);
   check("offered courses for the planner, with seats", r.offered.length === 4 && r.offered.some((o) => o.code === "CSE110" && o.capacity === 40), String(r.offered.length));
-  check("fee ledger: billed, paid, waiver and due", r.ledger && r.ledger.paid === 101200 && r.ledger.waiver === 20375 && r.ledger.due === 27325, JSON.stringify(r.ledger && { b: r.ledger.billed, p: r.ledger.paid, w: r.ledger.waiver, d: r.ledger.due }));
   check("installment due dates", r.payments.schedule.length === 2 && r.payments.schedule.some((x) => x.due === "2026-10-29" && !x.paid && x.amount === 27325), JSON.stringify(r.payments.schedule));
   check("curriculum with prerequisites", r.curriculum.length === 8 && r.curriculum.find((c) => c.code === "CSE207")?.prereq.join() === "CSE110,CSE106", JSON.stringify(r.curriculum.find((c) => c.code === "CSE207")));
+  const only = []; const one = await readAll(bridge, (l, s) => only.push(`${l}:${s}`), ["attendance"]);
+  check("reads only the parts ticked", one.api?.attendance?.length && !one.api.semesters.length && !one.api.offeredAll && !one.api.ledger && !one.pages.length && only.every((x) => x.startsWith("Attendance:")), only.join(" "));
 } catch (e) { check("run completed", false, e.stack); }
 finally { console.log(results.join("\n")); console.log(`\n${results.filter((x) => x.startsWith("PASS")).length}/${results.length} passed`); await b.close(); server.close(); }

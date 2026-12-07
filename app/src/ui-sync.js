@@ -1,7 +1,7 @@
 /* Portal sync: choose a method → scanning progress → review & confirm ("Data Sync Flow" board).
    Also the Chrome-extension bridge and the #ext= hand-off from the extension popup. */
 import { readText, isImageFile } from "./ocr.js";
-import { start as portalStart, signIn as portalSignIn, readAll as portalRead, STEPS as PORTAL_STEPS } from "./portalsync.js";
+import { start as portalStart, signIn as portalSignIn, readAll as portalRead, stepsFor, PARTS, ALL_PARTS } from "./portalsync.js";
 import { runAssist, planPicks, cfgProblem } from "./autoadvise.ts";
 import { apiToParsed, normSemester } from "./parser.js";
 import { attendanceFrom, ledgerFrom, offeredCourses, marksFromPortal } from "./portaldata.ts";
@@ -284,6 +284,9 @@ export function install(ctx) {
      student ticks "Remember on this phone", the plugin keeps it encrypted with a key in Android's keystore, and later
      sign-ins fill it in natively (this code never reads it back). The student always answers EWU's small sum. */
   const portal = { st: null, steps: {}, error: "", opening: false, id: "", saved: null };
+  // Which parts to read: the student's last choice on this phone, everything the first time.
+  const PARTS_KEY = "ewudiots.sync.parts";
+  const wantParts = () => { try { const v = JSON.parse(localStorage.getItem(PARTS_KEY) || "null"); return Array.isArray(v) && v.length ? v.filter((x) => ALL_PARTS.includes(x)) : ALL_PARTS; } catch { return ALL_PARTS; } };
   /* Advising Assist (#/sync?advise=1): the same sign-in, then the planner's pinned sections are added in the student's
      own portal session (src/autoadvise.ts) instead of reading pages. advise = null when not in this mode. */
   let advise = null;
@@ -313,6 +316,7 @@ export function install(ctx) {
             : `<label class="field">Portal password<span class="pw-wrap"><input class="input" name="password" type="password" autocomplete="off" required><button type="button" class="pw-eye" data-eye aria-label="Show password">${icon("eye", "sm")}</button></span></label>
           <label class="check-row"><input type="checkbox" class="check" name="remember"> <span><b>Remember on this phone</b><span class="xs">Kept encrypted in Android's keystore, never sent anywhere. Next time you only answer the sum.</span></span></label>`}
         <label class="field">EWU's check: what is <b>${st && st.first ? `${esc(st.first)} + ${esc(st.second)}` : "…"}</b>?<input class="input" name="answer" inputmode="numeric" maxlength="3" ${ready ? "" : "disabled"} placeholder="${ready ? "Answer" : "Loading the portal…"}"></label>`}
+        ${advise ? "" : `<fieldset class="ps-parts"><legend>What to read</legend>${PARTS.map((p) => `<label class="ps-part"><input type="checkbox" class="check" name="part" value="${p.id}" ${wantParts().includes(p.id) ? "checked" : ""}><span><b>${esc(p.label)}</b><span class="xs">${esc(p.hint)}</span></span></label>`).join("")}</fieldset>`}
         ${portal.error ? `<div class="alert red">${icon("alert")}<div><b>${esc(portal.error)}</b></div></div>` : ""}
         <button class="btn primary lg block" ${ready ? "" : "disabled"}>${advise ? `${icon("zap")} Sign in &amp; add my sections` : `${icon("sync")} Sign in &amp; sync`}</button>
         ${!st && portal.error ? `<button type="button" class="btn ghost block" id="ps-retry">${icon("reset")} Try again</button>` : ""}</form>`}
@@ -335,7 +339,10 @@ export function install(ctx) {
         .finally(() => { portal.opening = false; if (ctx.route() === "sync" && stage === "portal") ctx.rerender(); });
     }
     $("#ps-form", el)?.addEventListener("submit", async (e) => {
-      e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), b = e.target.querySelector("button.primary");
+      e.preventDefault(); const fd = new FormData(e.target), f = Object.fromEntries(fd), b = e.target.querySelector("button.primary");
+      const want = fd.getAll("part").map(String);
+      if (!advise && !want.length) { portal.error = "Tick at least one thing to read."; ctx.rerender(); return; }
+      if (!advise) try { localStorage.setItem(PARTS_KEY, JSON.stringify(want)); } catch { /* private mode: ask again next time */ }
       portal.id = String(f.id || "").trim(); busy(b, true, "Signing in…");
       const useSaved = Boolean(portal.saved?.saved && portal.saved.id === portal.id && !f.password);
       const P0 = S().planner, { picks, unpinned } = planPicks(P0.courses, P0.pins || {});
@@ -352,8 +359,8 @@ export function install(ctx) {
           ctx.logEvent?.("Academic", "calcheck", res.missing.length ? "orange" : "green", "Advising Assist", `${res.done.length} of ${picks.length} sections added`, "#/planner");
           ctx.rerender(); return;
         }
-        portal.error = ""; PORTAL_STEPS.forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
-        const got = await portalRead(P, (label, v) => { portal.steps[label] = v; if (ctx.route() === "sync") ctx.rerender(); });
+        portal.error = ""; portal.steps = {}; stepsFor(want).forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
+        const got = await portalRead(P, (label, v) => { portal.steps[label] = v; if (ctx.route() === "sync") ctx.rerender(); }, want);
         await P.close().catch(() => {});
         Object.assign(portal, { st: null, steps: {} });
         const list = [...apiToParsed(got.api), ...got.pages.map((pg) => ctx.parsePortalText(pg.text, pg.kind))];

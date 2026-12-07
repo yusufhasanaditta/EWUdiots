@@ -240,3 +240,18 @@ Serial\tCourse\tSection\tCredits\tTiming\tRoom No.\tWithDraw Status\tDrop Status
   const p = parsePortalText(T);
   assert.deepEqual([...new Set(p.routine.map((r) => r.code))], ["CSE999"]);
 });
+
+test("mergeParsed keeps the running semester when next semester's schedule is already out", () => {
+  const row = (code) => ({ code, days: "MW", start: "08:30", end: "10:00", sec: "1" });
+  const list = [
+    { sem: "Spring-2027", routine: [row("CSE345")], semDates: { "Spring-2027": { start: "2026-12-01", end: "2027-04-30" } } },
+    { sem: "Fall-2026", routine: [row("MAT102")], semDates: { "Fall-2026": { start: "2026-09-01", end: "2026-12-31" } } }];
+  const m = mergeParsed(list, new Date(2026, 11, 8));
+  assert.equal(m.sem, "Fall-2026");
+  assert.deepEqual(m.routine.map((r) => r.code), ["MAT102"]);
+  assert.deepEqual(Object.keys(m.history).sort(), ["Fall-2026", "Spring-2027"]);
+  // A semester that hasn't started never becomes the current one.
+  const gap = mergeParsed([{ sem: "Spring-2027", routine: [row("CSE345")], semDates: { "Spring-2027": { start: "2027-01-10", end: "2027-04-30" } } },
+    { sem: "Summer-2026", routine: [row("ENG101")], semDates: { "Summer-2026": { start: "2026-05-01", end: "2026-08-30" } } }], new Date(2026, 11, 8));
+  assert.equal(gap.sem, "Summer-2026");
+});

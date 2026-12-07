@@ -83,3 +83,13 @@ test("offeredCourses groups class times into sections with live seats", () => {
     ["CSE200", 3, [["12", 28, 35, 1]]]]);
   assert.equal(out[0].title, "Object Oriented Programming");
 });
+
+test("ledgerFrom puts next semester's undated bill first", () => {
+  const L = ledgerFrom([
+    { Date: "", Semester: "Spring-2027", VoucherType: "Debit Note", Debit: 87700, Credit: 0 },
+    { Date: "09/11/2026", Semester: "Fall-2026", VoucherType: "Credit Note", Debit: 0, Credit: 9750 },
+    { Date: "22/09/2026", Semester: "Fall-2026", VoucherType: "Receipt", Debit: 0, Credit: 87700 }], { Balance: 77950 })!;
+  assert.deepEqual(L.entries.map((e) => e.sem), ["Spring-2027", "Fall-2026", "Fall-2026"]);
+  assert.deepEqual(L.semesters.find((s) => s.sem === "Fall-2026"), { sem: "Fall-2026", billed: 0, paid: 87700, waiver: 9750 });
+  assert.equal(L.balance, 77950);
+});

@@ -358,10 +358,12 @@ export function mergeParsed(list, today = new Date()) {
   const withRoutine = list.filter((r) => r.routine?.length);
   const sems = withRoutine.map((r) => r.sem);
   out.semDates = Object.assign({}, ...list.map((r) => r.semDates || {}));
-  // The running semester: the one whose dates cover today (portal JSON), else by month, else the newest.
+  // The running semester: the oldest one whose dates cover today (next semester's dates start at advising, while this
+  // one still runs), else by month, else the newest that has started. Next semester's schedule goes to history.
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const running = sems.find((s) => out.semDates[s] && out.semDates[s].start <= day && (!out.semDates[s].end || day <= out.semDates[s].end));
-  out.sem = running || (sems.includes(currentSemester(today)) ? currentSemester(today) : newest(sems));
+  const started = (s) => !out.semDates[s]?.start || out.semDates[s].start <= day;
+  const running = sems.filter((s) => started(s) && out.semDates[s] && (!out.semDates[s].end || day <= out.semDates[s].end)).sort((a, b) => semesterKey(a) - semesterKey(b))[0];
+  out.sem = running || (sems.includes(currentSemester(today)) ? currentSemester(today) : newest(sems.filter(started)) || newest(sems));
   out.routine = dedupe(fromSem(withRoutine, out.sem).flatMap((r) => r.routine), slot);
   // Every semester's classes, for course history (faculty, section) and the class-by-class attendance.
   out.history = {};

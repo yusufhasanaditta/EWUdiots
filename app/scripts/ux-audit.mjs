@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
 const OUT = resolve(".shots/ux"); mkdirSync(OUT, { recursive: true });
 const only = process.argv.slice(2);
-const ROUTES = ["home", "routine", "courses", "course?c=CSE207", "marks", "grades", "degree", "whatif", "planner", "plan", "combos", "tasks", "fees", "fee",
+const ROUTES = ["home", "routine", "courses", "course?c=CSE207", "marks", "grades", "degree", "whatif", "planner", "offered", "attendance", "plan", "combos", "tasks", "fees", "fee",
   "vault", "rooms", "faculty", "prof?i=NHR", "focus", "cards", "exams", "me", "more", "profile", "notifications", "sync", "help", "about", "cover",
   "notices", "news", "calendar", "map", "idcard", "alarms", "ask", "events", "classroom", "insights", "attendance", "security", "alumni",
   "blog", "jobs", "mentors", "alumhub", "office", "teach", "write", "role", "scholarship", "courses?t=sem", "seatradar", "targeter", "exchange", "coursegroups"];

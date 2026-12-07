@@ -1,11 +1,10 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "New Attendance page: your official portal attendance, class by class, and how many classes you can still miss",
-    "Routine: pick any semester, including next semester once you have advised",
-    "Advising Planner: live seats for every department from your portal sync",
-    "Fees: the portal's own current due, closing balance and every transaction",
-    "Security: teacher reviews can now only be changed by the student who wrote them"
+    "Routine: syncing keeps Fall 2026 as your current semester; next semester shows under the semester picker",
+    "Sync: choose what to read (schedule, attendance, fees, grades, offered courses) so a sync is faster",
+    "New Offered Courses page: every department's sections with seats left, time, room and faculty",
+    "Fees: next semester's new bill now shows at the top of your transactions"
   ],
   "minVersion": "2.42.0",
   "extension": "1.8.0"

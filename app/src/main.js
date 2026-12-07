@@ -60,6 +60,7 @@ import { install as installClassroom } from "./ui-classroom.js";
 import { install as installInsights } from "./ui-insights.js";
 import { install as installAttendance } from "./ui-attendance.js";
 import { install as installPortalAtt } from "./ui-portal-att.js";
+import { install as installOffered } from "./ui-offered.js";
 import { install as installSecurity } from "./ui-security.js";
 import { install as installClubs } from "./clubs/index.js";
 import { install as installMotion } from "./motion.ts";
@@ -161,7 +162,7 @@ function loadOffered(sem) {
     catalog[sem] = { updated: list.updated, live: list.src === "tracker", src: list.src, courses: list.courses,
       planner: toPlanner(list.courses, (code) => courseInfo(code).title, (c) => courseInfo(c.code).cr || c.cr) };
     facCache = null; watchPlanned(sem);
-    if (["planner", "plan", "combos", "home", "faculty", "seatradar"].includes(currentRoute)) rerender();
+    if (["planner", "plan", "combos", "home", "faculty", "seatradar", "offered"].includes(currentRoute)) rerender();
     return catalog[sem];
   })());
 }
@@ -383,6 +384,7 @@ const NAV = [
   { id: "ask", label: "Ask EWUdiots", icon: "sparkle", roles: "sfa" },
   { id: "routine", label: "Routine", icon: "calendar", roles: "s" },
   { id: "planner", label: "Advising Planner", icon: "calcheck", roles: "s" },
+  { id: "offered", label: "Offered Courses", icon: "books", roles: "s" },
   { id: "courses", label: "Courses", icon: "book", roles: "s" },
   { id: "attendance", label: "Attendance", icon: "checkc", roles: "s" },
   { id: "grades", label: "CGPA", icon: "grid", roles: "s" },
@@ -492,7 +494,7 @@ function inbox() {
 }
 
 /* ───────────── Command palette (Ctrl+K / search) ───────────── */
-const PAGES_SEARCH = [["security", "Security: password, two-step verification, devices", "shield"], ["ask", "Ask EWUdiots (assistant)", "sparkle"], ["blog", "Blog: tips and stories", "notes"], ["write", "Write a blog post", "edit"], ["calendar", "Academic calendar: holidays, payment deadlines, final exams", "calcheck"], ["insights", "Analytics: CGPA trend, credits, grades, study time", "chart"], ["scholarship", "Scholarships: how to get one, what CGPA you need", "trophy"], ["classroom", "Google Classroom: import materials and assignments", "school"], ["events", "Campus events: workshops, concerts, club recruitment", "calendar"], ["jobs", "Jobs & internships", "briefcase"], ["mentors", "Alumni mentors", "heart"], ["office", "Teachers' office hours & consultations", "clock"], ["teach", "Teaching hub (teachers)", "briefcase"], ["alumhub", "Alumni hub", "cap"], ["home", "Home", "home"], ["routine", "My routine", "calendar"], ["alarms", "Class alarms (remind me before class)", "bell"], ["planner", "Advising planner", "calcheck"], ["courses", "My courses", "book"], ["coursegroups", "Course groups & enrolled classmates", "community"], ["seatradar", "Live seat vacancy radar", "radar"], ["targeter", "Reverse CGPA & scholarship waiver targeter", "trophy"], ["exchange", "Book & lab gear exchange marketplace", "store"], ["grades", "CGPA", "bars"], ["degree", "Degree progress", "cap"],
+const PAGES_SEARCH = [["security", "Security: password, two-step verification, devices", "shield"], ["ask", "Ask EWUdiots (assistant)", "sparkle"], ["blog", "Blog: tips and stories", "notes"], ["write", "Write a blog post", "edit"], ["calendar", "Academic calendar: holidays, payment deadlines, final exams", "calcheck"], ["insights", "Analytics: CGPA trend, credits, grades, study time", "chart"], ["scholarship", "Scholarships: how to get one, what CGPA you need", "trophy"], ["classroom", "Google Classroom: import materials and assignments", "school"], ["events", "Campus events: workshops, concerts, club recruitment", "calendar"], ["jobs", "Jobs & internships", "briefcase"], ["mentors", "Alumni mentors", "heart"], ["office", "Teachers' office hours & consultations", "clock"], ["teach", "Teaching hub (teachers)", "briefcase"], ["alumhub", "Alumni hub", "cap"], ["home", "Home", "home"], ["routine", "My routine", "calendar"], ["alarms", "Class alarms (remind me before class)", "bell"], ["planner", "Advising planner", "calcheck"], ["offered", "Offered courses: seats left, room, time, faculty", "books"], ["courses", "My courses", "book"], ["coursegroups", "Course groups & enrolled classmates", "community"], ["seatradar", "Live seat vacancy radar", "radar"], ["targeter", "Reverse CGPA & scholarship waiver targeter", "trophy"], ["exchange", "Book & lab gear exchange marketplace", "store"], ["grades", "CGPA", "bars"], ["degree", "Degree progress", "cap"],
 ["whatif", "What-if calculator", "calc"], ["marks", "Marks & attendance estimator", "percent"], ["tasks", "Deadlines", "clipboard"], ["exams", "Exam planner", "exam"], ["fees", "Fees & payments", "wallet"], ["vault", "Study vault", "vault"],
 ["rooms", "Free rooms", "door"], ["map", "Campus map & directions", "map"], ["notices", "EWU notice board", "megaphone"], ["news", "Campus news", "globe"], ["alumni", "Alumni: where are they now", "community"], ["idcard", "My ID card", "user"], ["faculty", "Faculty & reviews", "users"], ["focus", "Focus timer", "focus"], ["cards", "Flashcards", "cards"], ["me", "Achievements", "award"], ["cover", "Cover page", "file"],
 ["sync", "Sync portal", "sync"], ["notifications", "Notifications", "bell"], ["profile", "Profile & settings", "settings"]];
@@ -946,6 +948,7 @@ acal = installCalendar(ctx);
 startDropdowns();
 attendanceUi = installAttendance(ctx);
 ctx.portalAtt = installPortalAtt(ctx);
+installOffered(ctx);
 installSecurity(ctx);
 installScholar(ctx);
 installClassroom(ctx);

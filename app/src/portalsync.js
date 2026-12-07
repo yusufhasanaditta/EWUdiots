@@ -17,8 +17,22 @@ export const PORTAL_PAGES = [
   { kind: "installment", label: "Installments", menu: /instal?l?ment/i, paths: ["/Home/InstallmentPayment"], waitFor: "\\d\\.\\d{2}" },
   { kind: "ledger", label: "Accounts ledger", menu: /ledger/i, paths: ["/Home/StudentLedger"], waitFor: "Debit|Voucher" }
 ];
-export const API_STEPS = ["Class schedule, every semester", "Offered courses", "Attendance"];
-export const STEPS = [...API_STEPS, ...PORTAL_PAGES.map((p) => p.label)];
+/* What the student can choose to read; each sync reads only the parts ticked. Offered courses is the slow one (every
+   department). `pages` are the PORTAL_PAGES kinds read for that part. */
+export const PARTS = [
+  { id: "schedule", label: "Class schedule", hint: "Every semester, current and next", pages: [] },
+  { id: "attendance", label: "Attendance", hint: "Class by class", pages: [] },
+  { id: "fees", label: "Fees", hint: "Ledger, due and installments", pages: ["installment", "ledger"] },
+  { id: "academic", label: "Grades & degree", hint: "CGPA, degree review, curriculum, profile", pages: ["profile", "grades", "degree", "rules", "curriculum"] },
+  { id: "offered", label: "Offered courses", hint: "Every department, live seats (slowest)", pages: [] }
+];
+export const ALL_PARTS = PARTS.map((p) => p.id);
+const API_STEP = { schedule: "Class schedule, every semester", offered: "Offered courses", attendance: "Attendance", fees: "Fee ledger" };
+export const API_STEPS = Object.values(API_STEP);
+const pagesFor = (want) => PORTAL_PAGES.filter((p) => PARTS.some((x) => want.includes(x.id) && x.pages.includes(p.kind)));
+/* The step labels a sync of these parts shows, in order. */
+export const stepsFor = (want = ALL_PARTS) => [...Object.keys(API_STEP).filter((k) => want.includes(k)).map((k) => API_STEP[k]), ...pagesFor(want).map((p) => p.label)];
+export const STEPS = stepsFor();
 // Before these, a page with a semester picker and no table was also read the old way (fallback only).
 const SCHEDULE_PAGE = { kind: "schedule", label: API_STEPS[0], paths: ["/Home/ClassSchedule"], click: "show\\s*courses", waitFor: "Faculty\\s*Initial" };
 
@@ -30,7 +44,8 @@ export const MENU_JS = `(() => JSON.stringify([...document.querySelectorAll("a[h
 /* The portal's JSON, read with the student's own session. Only these fields leave the page: course, section, time,
    room, faculty initial and name, credits, grade, seats. Newest semester first; stops 3 empty semesters after the
    student's first one. Answers through window.__ewud (the bridge waits for it). */
-export const API_JS = `(() => { window.__ewud = null; (async () => {
+export const apiJs = (want = ALL_PARTS) => `(() => { window.__ewud = null; (async () => {
+  const want = ${JSON.stringify(want.filter((x) => ALL_PARTS.includes(x)))};
   const get = async (u) => { const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json" } }); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); };
   const keep = (c) => c && c.CourseCode && !/^yes$/i.test(String(c.DropStatus || "")) && !/^yes$/i.test(String(c.WithDrawStatus || "")) && c.isSemesterDrop !== true;
   const pick = (c) => ({ code: String(c.CourseCode || ""), name: String(c.CourseName || c.CourseTitle || ""), sec: c.SectionName == null ? "" : String(c.SectionName),
@@ -46,19 +61,19 @@ export const API_JS = `(() => { window.__ewud = null; (async () => {
   try { sems = await get("/api/utility/GetSemesterForDropDown"); } catch (e) { out.error = String(e.message || e); }
   sems = (Array.isArray(sems) ? sems : []).filter((s) => s && s.SemesterId).sort((a, b) => String(b.StartingDate || "").localeCompare(String(a.StartingDate || "")));
   let found = 0, misses = 0;
-  for (const s of sems.slice(0, 30)) {
+  for (const s of want.includes("schedule") ? sems.slice(0, 30) : []) {
     let list = [];
     try { list = await get("/api/Advising/GetSemesterStudentWiseAdvisingCourseListStudent/" + s.SemesterId); } catch (e) { list = []; }
     list = Array.isArray(list) ? list.filter(keep) : [];
     if (list.length) { found++; misses = 0; out.semesters.push({ name: String(s.SemesterName || ""), start: String(s.StartingDate || ""), end: String(s.EndingDate || ""), rows: list.map(pick) }); }
     else if (found && ++misses >= 3) break;
   }
-  try {
+  if (want.includes("offered")) try {
     const all = await get("/api/Advising/GetAllRoutine");
     if (Array.isArray(all)) { out.offered = all.filter(keep).map(pick); out.offeredSem = String((all.find((c) => c && c.SemesterName) || {}).SemesterName || ""); }
   } catch (e) { out.offeredError = String(e.message || e); }
   // Offered Courses page: every department's sections of the newest semester, with live seats.
-  try {
+  if (want.includes("offered")) try {
     const target = sems[0], depts = await get("/api/utility/GetAllAcademicDepartments");
     const ids = (Array.isArray(depts) ? depts : []).map((d) => d && (d.DepartmentId != null ? d.DepartmentId : d.AcademicDepartmentId != null ? d.AcademicDepartmentId : d.Id)).filter((v) => v != null);
     const rows = [];
@@ -70,10 +85,11 @@ export const API_JS = `(() => { window.__ewud = null; (async () => {
   } catch (e) { out.offeredAllError = String(e.message || e); }
   // Attendance History: every course of the newest semesters, class by class for the two newest.
   const ok = (r) => (r && r.IsSuccess && r.Result ? r.Result : null);
-  try {
+  const term = (s) => { const m = String((s && (s.SemesterName || s.Name)) || "").match(/(spring|summer|fall)\\D*(\\d{4})/i); return m ? +m[2] * 3 + ["spring", "summer", "fall"].indexOf(m[1].toLowerCase()) : 0; };
+  if (want.includes("attendance")) try {
     const list = ok(await get("/api/StudentClassAttendance/GetSemestersForStudent")) || [];
     out.attendance = [];
-    for (const s of (Array.isArray(list) ? list : []).slice(0, 4)) {
+    for (const s of (Array.isArray(list) ? list.slice() : []).sort((a, b) => term(b) - term(a) || (Number(b && b.SemesterId) || 0) - (Number(a && a.SemesterId) || 0)).slice(0, 4)) {
       const id = s && (s.SemesterId || s.Id); if (!id) continue;
       const cs = ok(await get("/api/StudentClassAttendance/GetCoursesForStudentSemester?semesterId=" + encodeURIComponent(id)).catch(() => null)) || [];
       if (!Array.isArray(cs) || !cs.length) continue;
@@ -87,7 +103,7 @@ export const API_JS = `(() => { window.__ewud = null; (async () => {
     }
   } catch (e) { out.attendanceError = String(e.message || e); }
   // My Accounts Ledger: every voucher, and the portal's own closing balance and current due.
-  try {
+  if (want.includes("fees")) try {
     const L = await get("/api/StudentLedger/GetStudentLedgerByStudentId"), B = await get("/api/StudentLedger/GetStudentClosingBalance").catch(() => null);
     out.ledger = { rows: clean(Array.isArray(L) ? L : ok(L) || []), balance: clean(B) };
   } catch (e) { out.ledgerError = String(e.message || e); }
@@ -130,27 +146,34 @@ async function readOne(bridge, p, menu) {
 }
 
 /* Read everything. onStep(label, state) with state "reading" | "done" | "skipped".
+   want: the PARTS ids to read (all by default).
    → { api: { semesters, offered, offeredSem, offeredAll, offeredAllSem, attendance, ledger } | null, pages: [{ kind, page, text }] } */
-export async function readAll(bridge, onStep = () => {}) {
+export async function readAll(bridge, onStep = () => {}, want = ALL_PARTS) {
   const out = { api: null, pages: [] };
   let menu = [];
   try { menu = JSON.parse((await bridge.exec({ script: MENU_JS })).result || "[]"); } catch { menu = []; }
 
-  API_STEPS.forEach((l) => onStep(l, "reading"));
+  const steps = Object.keys(API_STEP).filter((k) => want.includes(k));
+  steps.forEach((k) => onStep(API_STEP[k], "reading"));
   try {
-    const r = await bridge.exec({ script: API_JS, waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || ''", timeout: 180000 });
+    const r = await bridge.exec({ script: apiJs(want), waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || ''", timeout: 180000 });
     out.api = JSON.parse(r.result || "null");
   } catch { out.api = null; }
-  if (!out.api?.semesters?.length) {
-    // Fallback: the Class Schedule page with whatever semester it opens on.
-    const d = await readOne(bridge, SCHEDULE_PAGE, menu).catch(() => null);
-    if (d) out.pages.push({ kind: "schedule", page: d.page || "Class Schedule", text: d.text });
-    onStep(API_STEPS[0], d ? "done" : "skipped");
-  } else onStep(API_STEPS[0], "done");
-  onStep(API_STEPS[1], out.api?.offered?.length || out.api?.offeredAll?.length ? "done" : "skipped");
-  onStep(API_STEPS[2], out.api?.attendance?.length ? "done" : "skipped");
+  if (want.includes("schedule")) {
+    if (!out.api?.semesters?.length) {
+      // Fallback: the Class Schedule page with whatever semester it opens on.
+      const d = await readOne(bridge, SCHEDULE_PAGE, menu).catch(() => null);
+      if (d) out.pages.push({ kind: "schedule", page: d.page || "Class Schedule", text: d.text });
+      onStep(API_STEP.schedule, d ? "done" : "skipped");
+    } else onStep(API_STEP.schedule, "done");
+  }
+  if (want.includes("offered")) onStep(API_STEP.offered, out.api?.offered?.length || out.api?.offeredAll?.length ? "done" : "skipped");
+  if (want.includes("attendance")) onStep(API_STEP.attendance, out.api?.attendance?.length ? "done" : "skipped");
+  if (want.includes("fees")) onStep(API_STEP.fees, out.api?.ledger?.rows?.length ? "done" : "skipped");
 
-  for (const p of PORTAL_PAGES) {
+  // The ledger page only when the portal's JSON gave no ledger.
+  for (const p of pagesFor(want)) {
+    if (p.kind === "ledger" && out.api?.ledger?.rows?.length) { onStep(p.label, "done"); continue; }
     onStep(p.label, "reading");
     const d = await readOne(bridge, p, menu).catch(() => null);
     if (d) out.pages.push({ kind: p.kind, page: d.page || p.label, text: d.text });

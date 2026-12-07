@@ -133,7 +133,7 @@ export function ledgerFrom(rows: unknown, bal: unknown): Ledger | null {
   const semesters = [...by.values()].sort((a, b2) => key(a.sem) - key(b2.sem)), sum = (k: "billed" | "paid" | "waiver") => semesters.reduce((a, s) => a + s[k], 0);
   const due = currentDue !== undefined ? Math.max(0, num(currentDue)) : Math.max(0, sum("billed") - sum("paid") - sum("waiver"));
   return { semesters, billed: sum("billed"), paid: sum("paid"), waiver: sum("waiver"), due, balance: balance === undefined ? null : num(balance), currentDue: currentDue === undefined ? null : num(currentDue),
-    firstInstallment: isoDay(field(b, /first_?install/i)), entries: entries.sort((a, b2) => b2.date.localeCompare(a.date)).slice(0, 60), source: "api" };
+    firstInstallment: isoDay(field(b, /first_?install/i)), entries: entries.sort((a, b2) => key(b2.sem) - key(a.sem) || b2.date.localeCompare(a.date)).slice(0, 60), source: "api" };
 }
 
 /** Offered rows (one per class time, as parsed from the portal) → the app's offered-list format (public/data/offered). */
