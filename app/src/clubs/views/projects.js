@@ -20,7 +20,7 @@ export function register(pages, kit) {
     const ce = store.use(`club:ptc:${c}`, () => api.projectTaskCounts(c), { ttl: 45e3 }), counts = ce.value || {};
     const can = kit.can(c, "projects.manage");
     return `${kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club")}
-      ${ui.ph("Projects & Tasks", "Plan, collaborate, and turn ideas into impact", can ? `<button class="btn primary" id="pj-new">${icon("plus")} New Project</button>` : "")}
+      ${ui.ph("Projects", "", can ? `<button class="btn primary" id="pj-new">${icon("plus")} New Project</button>` : "")}
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="pj-q" type="search" placeholder="Search projects…" value="${esc(q)}" autocomplete="off"></div>
       ${ui.view(pe, (rows) => {
         const n = (s) => rows.filter((p) => p.status === s).length;

@@ -25,7 +25,8 @@ export function install(ctx) {
       if (!j.semesters?.length) return;
       data = { at: Date.now(), semesters: j.semesters };
       try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* storage full */ }
-      if (["calendar", "home", "routine", "course", "marks"].includes(ctx.route())) ctx.rerender();
+      // Real exam dates can end a semester sooner than the portal's date did.
+      if (ctx.autoSemester() || ["calendar", "home", "routine", "course", "marks"].includes(ctx.route())) ctx.rerender();
       ctx.scheduleReminders();
     }).catch(() => {}).finally(() => { loading = false; });
   }
@@ -57,13 +58,16 @@ export function install(ctx) {
   const sessionsFor = (code, sem = S().routineSem) => { const i = semInfo(sem); return withMakeups(sessionsOf(rowsOf(sem).filter((r) => r.code === code), i.range, i.rules), makeupsOf(code, sem)); };
   /* The routine blocks running on a given day (holidays, make-up days and the semester's dates applied). */
   // Dropped courses are left out; make-up classes are added on their own day, even a holiday or a Friday.
-  function classesOn(day) {
-    const i = semInfo(), routine = ctx.activeRoutine();
-    const extra = routine.length ? [...new Set(routine.map((r) => r.code))].flatMap((code) => makeupsOf(code, S().routineSem).filter((m) => m.date === day && m.start)
+  // sem: another semester's classes (reminders follow the running one while an older one is on screen).
+  function classesOn(day, sem = S().routineSem) {
+    const i = semInfo(sem), gone = ctx.droppedCodes(sem), routine = rowsOf(sem).filter((r) => !gone.has(r.code));
+    const extra = routine.length ? [...new Set(routine.map((r) => r.code))].flatMap((code) => makeupsOf(code, sem).filter((m) => m.date === day && m.start)
       .map((m) => ({ code, title: routine.find((r) => r.code === code)?.title || "", start: m.start, end: m.end || m.start, s: ctx.toMin(m.start), e: ctx.toMin(m.end || m.start), room: m.room || "", lab: Boolean(m.lab), makeup: true, day: new Date(day + "T00:00:00").getDay() }))) : [];
-    // Outside the semester only when its dates are known (EWU calendar or the portal), never on a guess.
-    const known = i.range.exact || Boolean(S().semDates?.[i.sem]);
-    const regular = !routine.length || isOff(day) || (known && (day < i.range.start || day > i.range.end)) ? [] : ctx.expand(routine).filter((b) => b.day === rules().runs(day));
+    // Outside the semester only when its dates are known (EWU calendar or the portal); a semester still to come waits for
+    // its usual first day, so a saved plan never rings during the break.
+    const known = !S().demo && (i.range.exact || Boolean(S().semDates?.[i.sem]));
+    const early = !S().demo && !known && ctx.semPhase(sem) === "next" && day < ctx.semRangeOf(sem).start;
+    const regular = !routine.length || isOff(day) || early || (known && (day < i.range.start || day > i.range.end)) ? [] : ctx.expand(routine).filter((b) => b.day === rules().runs(day));
     return [...regular, ...extra].sort((a, b) => a.s - b.s);
   }
 
@@ -80,11 +84,12 @@ export function install(ctx) {
     if (!busiest[1]) return "";
     return `<section class="card mt fx-rise"><div class="card-h"><h2>Busy days ahead</h2><span class="pill">Busiest: week of ${fmt(weeks[busiest[0]][0].date)}</span></div>${heatmapHtml(weeks, { today, aria: "Deadlines and finals per day for the next five weeks" })}${(() => { const top = weeks.flat().filter((c) => c.value).sort((a, b) => b.value - a.value).slice(0, 3); return `<div class="stack mt-s" style="gap:4px">${top.map((c) => `<p class="small"><b>${esc(c.title.split(": ")[0])}</b> · ${esc(c.title.split(": ").slice(1).join(": "))}</p>`).join("")}</div>`; })()}<p class="xs mt-s">Darker days have more due. Finals count double.</p></section>`;
   }
-  function myFinals() {
-    const sem = (data?.semesters || []).find((s) => s.sem === S().routineSem) || (data?.semesters || []).slice(-1)[0];
+  // Another semester's exam dates are never borrowed, except for the sample data.
+  function myFinals({ sem: of, rows } = { sem: S().routineSem, rows: S().routine }) {
+    const sem = (data?.semesters || []).find((s) => s.sem === of) || (S().demo ? (data?.semesters || []).slice(-1)[0] : null);
     if (!sem || !Object.keys(sem.finals || {}).length) return [];
     const byCode = new Map();
-    for (const r of S().routine) if (!r.lab && r.days) byCode.set(r.code, { code: r.code, title: r.title, days: r.days.toUpperCase().split("").sort((a, b) => "SMTWRFA".indexOf(a) - "SMTWRFA".indexOf(b)).join("") });
+    for (const r of rows) if (!r.lab && r.days) byCode.set(r.code, { code: r.code, title: r.title, days: r.days.toUpperCase().split("").sort((a, b) => "SMTWRFA".indexOf(a) - "SMTWRFA".indexOf(b)).join("") });
     return [...byCode.values()].map((c) => ({ ...c, date: sem.finals[c.days] || "" })).filter((c) => c.date).sort((a, b) => a.date.localeCompare(b.date));
   }
 
@@ -99,7 +104,7 @@ export function install(ctx) {
   // Phone reminders: the day before each payment deadline and holiday notices.
   function reminderItems() {
     return upcoming(30, ["payment", "deadline", "exam"]).map((e) => ({ key: `cal-${e.start}-${e.title}`.slice(0, 80), title: e.kind === "payment" ? "Tuition deadline tomorrow" : e.kind === "exam" ? "Exams start tomorrow" : "EWU deadline tomorrow", body: e.title, at: new Date(new Date(e.start + "T10:00:00") - DAY) }))
-      .concat(myFinals().map((f) => ({ key: `final-${f.code}-${f.date}`, title: `Final exam tomorrow: ${f.code}`, body: `${f.title || f.code} · check the room on the portal`, at: new Date(new Date(f.date + "T09:00:00") - DAY) })));
+      .concat(myFinals(ctx.liveRoutine()).map((f) => ({ key: `final-${f.code}-${f.date}`, title: `Final exam tomorrow: ${f.code}`, body: `${f.title || f.code} · check the room on the portal`, at: new Date(new Date(f.date + "T09:00:00") - DAY) })));
   }
 
   let month = null, picked = null, filter = "all", view = "month";
@@ -212,5 +217,5 @@ export function install(ctx) {
     const list = upcoming(3); if (!list.length) return "";
     return `<section class="card mt"><div class="card-h"><h2><span class="itile sm red">${icon("calendar")}</span> EWU calendar</h2><a class="see" href="#/calendar">Open</a></div>${list.map((e) => { const [ic, tone] = LOOK[e.kind] || LOOK.other; return `<a class="lrow" href="#/calendar"><span class="itile ${tone}">${icon(ic)}</span><span class="body"><b class="ellipsis">${esc(e.title)}</b><span>${span(e)} · ${inDays(e.start)}</span></span></a>`; }).join("")}</section>`;
   };
-  return { allEvents: events, isOff, offReason, runs: (day) => rules().runs(day), classesOn, semInfo, sessionsFor, breaks, upcoming, myFinals, reminderItems, homeCard, refresh, on, short, ready: () => Boolean(data) };
+  return { allEvents: events, eventsOf: (sem) => (data?.semesters || []).find((s) => s.sem === sem)?.events || [], isOff, offReason, runs: (day) => rules().runs(day), classesOn, semInfo, sessionsFor, breaks, upcoming, myFinals, reminderItems, homeCard, refresh, on, short, ready: () => Boolean(data) };
 }

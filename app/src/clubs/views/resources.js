@@ -31,7 +31,7 @@ export function register(pages, kit) {
     const sortSel = ui.select("sort", [["new", "Latest First"], ["old", "Oldest First"], ["name", "Name"]], sort, 'id="rs-sort" style="width:auto" aria-label="Sort files"');
     if (de.loading && !de.value) return ui.skeleton(4, 64);
     return folder ? folderPage(c, folder, list, docs.filter((d) => d.folder_id === folderId), can, sortSel)
-      : `${kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club")}${ui.ph("Resources", "Learn, collaborate, and access club resources", can ? `<button class="btn primary" id="rs-up">${icon("plus")} Upload</button>` : "")}
+      : `${kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club")}${ui.ph("Resources", "", can ? `<button class="btn primary" id="rs-up">${icon("plus")} Upload</button>` : "")}
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="rs-q" type="search" placeholder="Search files, folders, or topics…" value="${esc(q)}" autocomplete="off"></div>
       <div class="cl-chips rs-types mt-s">${TYPES.map(([v, l, ic]) => `<button class="${type === v ? "on" : ""}" data-ty="${v}" aria-pressed="${type === v}">${ic ? icon(ic, "sm") : ""}${l}</button>`).join("")}</div>
       ${type === "all" && !q && docs.some((d) => d.featured) ? `${ui.sec("Featured Resources")}<div class="cl-hscroll">${docs.filter((d) => d.featured).slice(0, 8).map((d) => `<button class="cl-fcard rs-feat" data-doc="${d.id}"><span class="th">${ui.ftype(d.url && !d.path ? d.url : d.title, d.mime)}</span><b class="clamp2">${esc(d.title)}</b><span class="xs">${(kindOf(d) === "link" ? "Link" : kindOf(d).toUpperCase())}${d.size ? ` · ${ui.size(d.size)}` : ""}</span></button>`).join("")}</div>` : ""}

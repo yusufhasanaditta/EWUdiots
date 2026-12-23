@@ -14,7 +14,7 @@ export function install(ctx) {
      CGPA after each one. */
   function roadTo(cgpa, credits, target, n, cr) {
     const need = n * cr ? (target * (credits + n * cr) - cgpa * credits) / (n * cr) : 0;
-    let c = cgpa, done = credits, sem = S().routineSem || ctx.currentSemester();
+    let c = cgpa, done = credits, sem = ctx.planRoutine().sem || ctx.currentSemester();
     const steps = [];
     for (let i = 0; i < n; i++) { sem = nextSem(sem); c = (c * done + Math.min(4, Math.max(0, need)) * cr) / (done + cr); done += cr; steps.push({ sem, cgpa: c }); }
     return { need, steps };

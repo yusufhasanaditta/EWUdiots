@@ -3,10 +3,13 @@
 // screens you name and deletes everything again. Nothing is tested here; npm run test:clubs does that.
 // Usage (from app/):  node scripts/club-shots.mjs [names…]   (no names = all)   SHOTS_W=1366 for desktop, SHOTS_SCALE=3 for sharp stills
 //   Screenshots go to app/.shots/design/<name>.png
+//   DEV=http://localhost:5200 uses a running dev server instead of building (much faster).
+//   RECORD=file.json also saves the database's answers, to work on a screen offline. Never stop this script half way: it
+//   deletes its club at the end.
 import puppeteer from "puppeteer-core";
 import { preview, build } from "vite";
 import { resolve } from "node:path";
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const env = (f) => Object.fromEntries(readFileSync(resolve(ROOT, f), "utf8").split(/\r?\n/).filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]));
@@ -68,7 +71,7 @@ async function cleanup() {
   for (const u of Object.values(users)) { try { await sql(`delete from public.user_messages where user_id = '${u.id}'; delete from public.admins where user_id = '${u.id}'`); await adminApi(`users/${u.id}`, "DELETE"); } catch (e) { console.warn("user cleanup:", e.message); } }
 }
 
-const PORT = 4184, BASE = `http://localhost:${PORT}`;
+const PORT = 4184, BASE = process.env.DEV || `http://localhost:${PORT}`;
 const W = Number(process.env.SHOTS_W || 393), H = W > 900 ? 900 : 852;
 let browser, srv;
 try {
@@ -90,15 +93,17 @@ try {
   // App Admin screens need the throwaway admin on the EWUdiots team; its row goes when the account is deleted.
   // teamconsole: an EWUdiots admin who is NOT a member of the club opens its console from the admin panel (as=team).
   if (want.includes("teamconsole")) await sql(`insert into public.admins (user_id, email, role) values ('${users.admin.id}', '${users.admin.email}', 'admin') on conflict do nothing; update public.club_members set status = 'removed' where club_id = '${clubId}' and user_id = '${users.admin.id}'`);
-  if (want.includes("platpos")) await sql(`insert into public.admins (user_id, email, role) values ('${users.admin.id}', '${users.admin.email}', 'admin')`);
-  await build({ root: resolve("."), logLevel: "silent" });
-  srv = await preview({ root: resolve("."), logLevel: "silent", preview: { port: PORT, strictPort: true } });
+  if (want.includes("platpos")) await sql(`insert into public.admins (user_id, email, role) values ('${users.admin.id}', '${users.admin.email}', 'admin') on conflict do nothing`);
+  if (!process.env.DEV) await build({ root: resolve("."), logLevel: "silent" });
+  if (!process.env.DEV) srv = await preview({ root: resolve("."), logLevel: "silent", preview: { port: PORT, strictPort: true } });
   browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox"] });
   const p = await browser.newPage();
   await p.setViewport({ width: W, height: H, deviceScaleFactor: Number(process.env.SHOTS_SCALE || 1), isMobile: W < 900, hasTouch: W < 900 });
   await p.evaluateOnNewDocument(() => { if (!localStorage.getItem("ewudiots.v2")) localStorage.setItem("ewudiots.v2", JSON.stringify({ onboarded: true, role: "student", profile: { name: "Yusuf Hasan", department: "CSE", creditsTotal: 140 } })); });
-  await p.goto(`${BASE}/app.html#/login?m=signin`, { waitUntil: "networkidle2" });
-  await p.waitForSelector("#au-in");
+  const tape = {};
+  if (process.env.RECORD) p.on("response", async (r) => { const q = r.request(); if (!r.url().startsWith(URL_) || q.method() === "OPTIONS") return; try { tape[`${q.method()} ${r.url().slice(URL_.length)} ${q.postData() || ""}`] = { s: r.status(), h: r.headers()["content-range"] || "", b: await r.text() }; } catch { /* page moved on */ } });
+  await p.goto(`${BASE}/app.html#/login?m=signin`, { waitUntil: "domcontentloaded", timeout: 90000 });
+  await p.waitForSelector("#au-in", { timeout: 90000 });
   await p.type('#au-in [name="who"]', users.admin.sid); await p.type('#au-in [name="password"]', PASS);
   await p.$eval("#au-in", (f) => f.requestSubmit());
   await p.waitForFunction(() => location.hash.startsWith("#/home"), { timeout: 20000 });
@@ -120,6 +125,7 @@ try {
     await p.screenshot({ path: resolve(OUT, `${name}${W > 900 ? "-desktop" : ""}.png`), fullPage: true });
     console.log(`shot ${name}`);
   }
+  if (process.env.RECORD) writeFileSync(process.env.RECORD, JSON.stringify({ url: URL_, hashes: SCREENS, tape, local: await p.evaluate(() => ({ ...localStorage })) }));
 } catch (e) { console.error(e); process.exitCode = 1; } finally {
   await browser?.close(); await srv?.close?.(); srv?.httpServer?.close?.();
   await cleanup();

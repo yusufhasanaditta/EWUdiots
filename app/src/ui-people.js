@@ -337,7 +337,7 @@ export function install(ctx) {
   let exQ = "", exCat = "all";
   pages.exchange = () => {
     const St = S(), userListings = (St.exchangeListings = St.exchangeListings || []);
-    const allListings = [...userListings, ...SEED_EXCHANGE];
+    const allListings = St.demo ? [...userListings, ...SEED_EXCHANGE] : userListings; // samples have made-up sellers: demo only
     const q = exQ.toLowerCase().trim();
     const filtered = allListings.filter((item) => {
       const matchCat = exCat === "all" || item.cat === exCat;
@@ -360,7 +360,7 @@ export function install(ctx) {
           <div class="row between wrap" style="gap:12px;align-items:center">
             <div style="flex:1 1 220px;min-width:0">
               <b style="font-size:17px">Campus Course Material Exchange</b>
-              <p class="small muted" style="margin:2px 0 0">Buy, sell, or donate textbooks, lab coats, calculators and course kits directly to fellow EWU students.</p>
+              <p class="small muted" style="margin:2px 0 0">Keep a list of books, lab coats and calculators you want to sell or give away. It's private to your account for now: other students can't see it yet.</p>
             </div>
             <button class="btn primary sm" style="flex:none;white-space:nowrap" id="ex-new-btn">${icon("plus")} Post listing</button>
           </div>
@@ -376,7 +376,7 @@ export function install(ctx) {
           ${filtered.map((item) => {
             const isMine = userListings.some((x) => x.id === item.id);
             const isFree = item.price === 0 || item.cat === "free";
-            const waLink = item.wa ? `https://wa.me/${item.wa.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${item.seller}! I saw your "${item.title}" on EWUdiots Exchange. Is it still available?`)}` : "";
+            const sample = SEED_EXCHANGE.includes(item), waLink = item.wa ? `https://wa.me/${item.wa.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${item.seller}! I saw your "${item.title}" on EWUdiots Exchange. Is it still available?`)}` : "";
 
             return `<article class="card row nowrap between" style="gap:12px;flex-direction:column">
               <div>
@@ -397,7 +397,7 @@ export function install(ctx) {
                 ${isMine ? `
                   <span class="pill green">Your Listing</span>
                   <button class="btn sm danger-soft" data-ex-del="${esc(item.id)}">${icon("trash", "sm")} Remove</button>
-                ` : `
+                ` : sample ? `<span class="pill">Sample listing</span>` : `
                   <div class="row nowrap" style="gap:6px">
                     ${waLink ? `<a class="btn sm primary" href="${esc(waLink)}" target="_blank" rel="noopener">${icon("chat", "sm")} WhatsApp</a>` : ""}
                     ${item.email ? `<a class="btn sm outline" href="mailto:${esc(item.email)}?subject=${encodeURIComponent("EWUdiots Exchange: " + item.title)}">${icon("mail", "sm")} Email</a>` : ""}

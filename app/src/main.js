@@ -30,10 +30,13 @@ import "./v239.css";
 import "./v243.css";
 import "./v244.css";
 import "./v245.css";
+import "./v246.css";
 import { label } from "./lang.ts";
 import { leaveBy, seatsLeft, seatOpened } from "./smart.ts";
 import { start as startDropdowns } from "./dropdown.js";
-import { parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey } from "./parser.js";
+import { parsePortalText, mergeParsed, offeredToPlanner, normSemester, semesterKey } from "./parser.js";
+import { semNext } from "./semester.ts";
+import { iso } from "./semplan.js";
 import { toPlanner, courseChanges } from "./offered.js";
 import { GRADES, NON_GPA, DAY_NAMES, WEEK, SLOTS, DEMO } from "./data.js";
 import * as cloud from "./cloud.js";
@@ -43,6 +46,7 @@ import { icon } from "./icons.js";
 import { clearBlobs } from "./blobstore.js";
 import { install as installStudy, studyDefaults } from "./study.js";
 import { install as installHome } from "./ui-home.js";
+import { install as installSemester } from "./ui-semester.js";
 import { install as installSync } from "./ui-sync.js";
 import { install as installAcademic } from "./ui-academic.js";
 import { install as installCampus } from "./ui-campus.js";
@@ -314,7 +318,9 @@ const firstName = () => { const n = S.profile?.name || ""; return n.split(" ").f
 const myAvatar = (cls = "", tag = "span", attrs = "") => { const p = S.profile || {}; return `<${tag} class="avatar ${cls}" ${attrs}>${p.photo && /^data:image\/(jpeg|png|webp);base64,/.test(p.photo) ? `<img src="${p.photo}" alt="">` : esc(initials(p.name || "EWU Student"))}</${tag}>`; };
 const initials = (n) => String(n || "?").split(/\s+/).filter((w) => w && !/^(md|dr|mr|ms)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good Morning" : h < 17 ? "Good Afternoon" : h < 21 ? "Good Evening" : "Good Night"; };
-const nextSemesterGuess = () => { const [t, y] = currentSemester().split("-"); return t === "Spring" ? `Summer-${y}` : t === "Summer" ? `Fall-${y}` : `Spring-${Number(y) + 1}`; };
+const currentSemester = () => ctx.liveSem();
+// The semester advising is for: between two semesters that's the one about to start.
+const nextSemesterGuess = () => { const live = ctx.liveSem(); return ctx.semRangeOf(live).start > iso(Date.now()) ? live : semNext(live); };
 
 /* ───────────── UI helpers ───────────── */
 const TOAST_IC = { success: "check", error: "x", warn: "alert", info: "info" };
@@ -360,7 +366,7 @@ const head = (title, sub = "", actions = "", artHtml = "") => `<div class="page-
 const subHead = (title, sub = "", back = "#/home", action = "") => `<div class="sub-head"><a class="icon-btn" href="${back}" aria-label="Back">${icon("chevL")}</a><div class="min0"><h1>${title}</h1>${sub ? `<span class="xs">${sub}</span>` : ""}</div><div>${action}</div></div>`;
 const seg = (items, cur, attr = "data-tab", cls = "") => `<div class="seg ${cls}" role="tablist">${items.map(([v, l]) => `<button role="tab" ${attr}="${esc(v)}" aria-selected="${v === cur}">${l}</button>`).join("")}</div>`;
 const empty = (img, title, text, btn = "") => `<div class="empty">${img.startsWith("icon:") ? `<span class="ill">${icon(img.slice(5))}</span>` : `<img src="/img/${img}.webp" alt="" width="150">`}<h3>${title}</h3><p>${text}</p>${btn}</div>`;
-const demoBanner = () => S.demo ? `<div class="alert purple" style="margin-bottom:14px"><span class="a-ic">${icon("sparkle")}</span><div class="grow"><b>You're exploring demo data</b><p><a href="#/sync">Sync your real portal</a> to replace it.</p></div></div>` : "";
+const demoBanner = () => S.demo ? `<div class="demo-bar">${icon("info", "sm")}<span class="grow">This is demo data</span><a href="#/sync">Use my data</a></div>` : "";
 const bar = (pct, cls = "") => `<div class="bar ${cls}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
 
 /* Numbers that count up when a stats row appears. */
@@ -379,8 +385,8 @@ const isDark = () => S.theme === "dark" || (S.theme === "auto" && matchMedia("(p
 function applyTheme() {
   const root = document.documentElement;
   if (S.theme === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", S.theme);
-  const brand = applyBrand(content.data.settings.theme);
-  $('meta[name="theme-color"]').setAttribute("content", isDark() ? "#0b0f1e" : brand);
+  applyBrand(content.data.settings.theme);
+  $('meta[name="theme-color"]').setAttribute("content", isDark() ? "#0c0b11" : "#f4f4f6");
 }
 
 /* ───────────── Navigation (role-aware) ───────────── */
@@ -426,6 +432,7 @@ const SUB = { offices: "more", insights: "grades", scholarship: "grades", calend
 const prefersReduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 function renderNav(route) {
   const unread = inbox().filter((n) => !S.read[n.id]).length;
+  ctx.semTop(route);
   $("#top-bell").innerHTML = `${icon("bell")}${unread ? `<span class="dot-n">${unread > 9 ? "9+" : unread}</span>` : ""}`;
   $("#top-bell").setAttribute("aria-label", `Notifications${unread ? `, ${unread} unread` : ""}`);
   const p = S.profile;
@@ -487,7 +494,7 @@ function inbox() {
   const gone = droppedCodes();
   if (acal?.ready()) for (const d of [0, 1]) {
     const day = new Date(now - d * 864e5), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`, nm = new Date().getHours() * 60 + new Date().getMinutes();
-    acal.classesOn(key).filter((b) => b.start && (d || b.e <= nm) && !gone.has(b.code) && !S.attendance[b.code]?.marks?.[`${key}|${b.start}`]).forEach((b) => out.push({ id: `pa${b.code}${key}${b.start}`, cat: "Academic", icon: "checksq", tone: "orange",
+    (S.routineSem === ctx.liveRoutine().sem ? acal.classesOn(key) : []).filter((b) => b.start && (d || b.e <= nm) && !gone.has(b.code) && !S.attendance[b.code]?.marks?.[`${key}|${b.start}`]).forEach((b) => out.push({ id: `pa${b.code}${key}${b.start}`, cat: "Academic", icon: "checksq", tone: "orange",
       title: `Mark attendance: ${b.code}`, body: `${d ? "Yesterday" : "Today"} ${fmt12(b.s)}. Were you there? Add a note on what you covered.`, at: new Date(new Date(key + "T00:00:00").getTime() + b.e * 6e4), href: d ? `#/course?c=${encodeURIComponent(b.code)}&tab=attendance` : "#/home" }));
   }
   const due = study ? study.dueCards().length : 0;
@@ -574,7 +581,7 @@ function route({ animate = false } = {}) {
   const paint = () => {
     if (seq !== paintSeq) return;
     let html, ok = true; try { html = pages[id](); } catch (e) { html = crashed(e); ok = false; }
-    target.innerHTML = `<div class="${changed ? "page-first" : ""}${changed && !viewTx ? " page-in" : ""}" data-page="${id}">${html}</div>`;
+    target.innerHTML = `<div class="${changed ? "page-first" : ""}${changed && !viewTx ? " page-in" : ""}" data-page="${id}">${ctx.semBar(id)}${html}</div>`;
     if (!ok) { target.querySelector("[data-reload]")?.addEventListener("click", () => location.reload()); return; }
     try { (pages[id].mount || (() => { }))(target); } catch (e) { console.error(e); }
     motion.enhance(target, id, changed);
@@ -609,8 +616,7 @@ pages.off = () => `<div class="card mt-l">${empty("mascot-reading", "This sectio
 pages.notfound = () => `<div class="card mt-l">${empty("mascot-confused", "Oops! Page not found", "The page you're looking for doesn't exist.", `<a class="btn primary" href="#/home">Go Home</a>`)}</div>`;
 
 /* ───────────── Shared computations ───────────── */
-function droppedCodes() {
-  const sem = S.routineSem || currentSemester();
+function droppedCodes(sem = S.routineSem || currentSemester()) {
   return new Set((S.dropped || []).filter((d) => !d.sem || d.sem === sem).map((d) => d.code));
 }
 function activeRoutine() {
@@ -728,8 +734,8 @@ function scheduleReminders() {
     if (as) items.push({ key: "adv15" + as.start.getTime(), title: "Advising opens in 15 minutes", body: "Open the Advising Planner and keep your course list ready.", at: new Date(as.start - 9e5) },
       { key: "adv0" + as.start.getTime(), title: "Your advising slot is open", body: "Log in to the portal and add your courses now.", at: as.start });
     // 5 minutes after each class this week: mark attendance and note what was covered (skipped once it's marked).
-    const gone = droppedCodes();
-    if (acal?.ready() && S.settings.attendNudge !== false) for (let d = 0; d < 7; d++) {
+    const gone = droppedCodes(), live = ctx.liveRoutine();
+    if (acal?.ready() && S.settings.attendNudge !== false && live.sem === S.routineSem) for (let d = 0; d < 7; d++) {
       const day = new Date(Date.now() + d * 864e5), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
       for (const b of acal.classesOn(key)) if (b.start && !gone.has(b.code) && !S.attendance[b.code]?.marks?.[`${key}|${b.start}`])
         items.push({ key: `att|${b.code}|${key}|${b.start}`, title: `How was ${b.code}?`, body: "Mark your attendance and note what you covered.", at: new Date(new Date(key + "T00:00:00").getTime() + (b.e + 5) * 6e4) });
@@ -739,16 +745,16 @@ function scheduleReminders() {
     if (t?.endAt) items.push({ key: "focus" + t.endAt, title: t.kind === "focus" ? "Focus session done" : "Break's over", body: t.kind === "focus" ? "Nice work. Take a short break." : "Start your next focus session.", at: new Date(t.endAt) });
     // With the EWU calendar known, class alarms are dated (no alarm on Durga Puja or after the last class); else weekly.
     const dated = acal?.ready() ? upcomingAlarms(400, 21) : null;
-    await native.scheduleAll({ classes: dated ? [] : expand(activeRoutine()).map((c) => ({ ...c, offsets: alarmsFor(c.code) })).filter((c) => c.offsets.length), classAt: dated || [], items }).catch(() => {});
+    await native.scheduleAll({ classes: dated ? [] : expand(live.rows).map((c) => ({ ...c, offsets: alarmsFor(c.code) })).filter((c) => c.offsets.length), classAt: dated || [], items }).catch(() => {});
   }, 800);
 }
 /* "Leave now" for the first class of each day this week, from your travel time (Class alarms → Leave-now reminder). */
 function leaveItems() {
-  const travel = Number(S.settings.travelMin) || 0, out = [], gone = droppedCodes(); if (!travel) return out;
+  const travel = Number(S.settings.travelMin) || 0, out = [], live = ctx.liveRoutine(), gone = droppedCodes(live.sem); if (!travel) return out;
   for (let k = 0; k < 7; k++) {
     const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k);
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const b = (acal ? acal.classesOn(day) : expand(activeRoutine()).filter((x) => x.day === d.getDay()).sort((x, y) => x.s - y.s)).find((x) => !gone.has(x.code)), m = b ? leaveBy(b.s, travel) : null;
+    const b = (acal ? acal.classesOn(day, live.sem) : expand(live.rows).filter((x) => x.day === d.getDay()).sort((x, y) => x.s - y.s)).find((x) => !gone.has(x.code)), m = b ? leaveBy(b.s, travel) : null;
     if (m !== null) out.push({ key: `leave|${day}`, title: `Time to leave for ${b.code}`, body: `Class at ${fmt12(b.s)}${b.room ? ` in ${baseRoom(b.room)}` : ""}, about ${travel} min away.`, at: new Date(d.getTime() + m * 6e4) });
   }
   return out;
@@ -757,11 +763,11 @@ const fmtBefore = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? 
 function alarmsFor(code) { const a = S.settings.alarms; if (!a.on) return []; return [...new Set(a.perCourse[code] || a.offsets)].sort((x, y) => y - x); }
 /* The next alarm times for the coming week: [{ at: Date, off, code, title, room, s, day }] */
 function upcomingAlarms(limit = 8, days = 8) {
-  const out = [], now = new Date(), gone = droppedCodes();
+  const out = [], now = new Date(), live = ctx.liveRoutine(), gone = droppedCodes(live.sem);
   for (let k = 0; k < days; k++) {
     const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k);
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const rawClasses = acal ? acal.classesOn(day) : expand(activeRoutine()).filter((x) => x.day === d.getDay());
+    const rawClasses = acal ? acal.classesOn(day, live.sem) : expand(live.rows).filter((x) => x.day === d.getDay());
     for (const b of rawClasses.filter((x) => !gone.has(x.code))) for (const off of alarmsFor(b.code)) {
       const at = new Date(d.getTime() + (b.s - off) * 6e4);
       if (at > now) out.push({ at, off, ...b });
@@ -810,8 +816,8 @@ setInterval(() => {
 }, 20000);
 // Alarms whose time passed in the last 90 s (upcomingAlarms only looks forward).
 function recentAlarms() {
-  const now = new Date(), d = new Date(now), gone = droppedCodes(); d.setHours(0, 0, 0, 0);
-  return expand(activeRoutine()).filter((b) => b.day === now.getDay() && !gone.has(b.code)).flatMap((b) => alarmsFor(b.code).map((off) => ({ at: new Date(d.getTime() + (b.s - off) * 6e4), off, ...b })));
+  const now = new Date(), d = new Date(now); d.setHours(0, 0, 0, 0);
+  return expand(ctx.liveRoutine().rows).filter((b) => b.day === now.getDay()).flatMap((b) => alarmsFor(b.code).map((off) => ({ at: new Date(d.getTime() + (b.s - off) * 6e4), off, ...b })));
 }
 
 /* ───────────── Shared row renderers ───────────── */
@@ -875,7 +881,7 @@ function onSignedIn(user) {
   C.user = user; C.faculty = null; C.sections = null; C.vault = null; C.autoAdvise = undefined;
   if (!first) return signInDone;
   // Once this device's data is restored, line up course-section groups and (if allowed) register for push.
-  return (signInDone = restoreOrBackup(user).then((r) => { cloud.syncCourseGroups(S.routine, S.routineSem).catch(() => {}); if (S.settings.notify && !native.isNative) subscribePush((s) => cloud.savePush(s)); return r; }));
+  return (signInDone = restoreOrBackup(user).then((r) => { if (ctx.autoSemester()) rerender(); const live = ctx.liveRoutine(); cloud.syncCourseGroups(live.rows, live.sem).catch(() => {}); if (S.settings.notify && !native.isNative) subscribePush((s) => cloud.savePush(s)); return r; }));
 }
 // Messages the team sent to everyone or to you (admin panel → Messages to users).
 async function loadMessages() {
@@ -951,6 +957,7 @@ const ctx = {
   isDark, applyTheme, palette, roleLabel, navFor, nextSemesterGuess, DAY_NAMES, WEEK, SLOTS, GRADES, NON_GPA, DEMO, cleanDegree, parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey
 };
 materials = installMaterials(ctx);
+installSemester(ctx);
 study = installStudy(ctx);
 ctx.curUi = installCurriculum(ctx);
 installHome(ctx);
@@ -1102,6 +1109,10 @@ if (cloud.enabled) {
   native.onResume(recheckUser);
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && recheckUser());
 }
+// The semester on screen follows the calendar (also when the app comes back after a few days).
+// With an account, its newer copy is restored first (onSignedIn), so wait a moment for it.
+setTimeout(() => { if (ctx.autoSemester()) rerender(); }, S.syncedAt ? 5000 : 0);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !modalOpen() && ctx.autoSemester()) rerender(); });
 setInterval(() => { if (currentRoute === "home" && !modalOpen() && document.visibilityState === "visible") rerender(); }, 60000);
 // Pick up pages the extension sends while the app is open (every 2 min, and whenever the app comes back to the front).
 setInterval(() => { if (document.visibilityState === "visible" && !modalOpen()) sync.checkInbox(); }, 120000);

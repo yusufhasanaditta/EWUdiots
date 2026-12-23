@@ -17,7 +17,7 @@
 .led-tx summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
 .led-tx .num.ok { color: var(--success-t); }
 .sitem[disabled] { cursor: default; opacity: 1; }
-#r-sem { min-height: 44px; max-width: 100%; }
+
 /* Another semester's banner: on phones the button goes under the text instead of squeezing it. */
 .alert.r-other { flex-wrap: wrap; }
 .alert.r-other > .grow { flex: 1 1 220px; min-width: 0; }

@@ -7,6 +7,6 @@ test("a sync shows and reads only the parts the student ticked", () => {
   assert.deepEqual(stepsFor(["fees"]), ["Fee ledger", "Installments", "Accounts ledger"]);
   assert.equal(stepsFor(ALL_PARTS).length, 11);
   const js = apiJs(["attendance", "nope"]);
-  assert.match(js, /const want = \["attendance"\];/);
+  assert.match(js, /const want = \["attendance"\],/);
   assert.doesNotThrow(() => new Function(js));
 });

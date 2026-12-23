@@ -119,7 +119,7 @@
 .cl-scanner { min-height: 0; aspect-ratio: 1; }
 .cl-scanner .noscan p { font-size: 12.5px; padding: 0 10px; }
 @media (max-width: 380px) { .cl-scanrow { grid-template-columns: 1fr !important; } }
-.cl-ph h1 { color: #1b1464; }
+.cl-ph h1 { color: var(--text); }
 @media (max-width: 540px) { .cl-ph > .min0 { flex: 1 1 auto; } .cl-ph .actions { max-width: 50%; } .cl-ph p { font-size: 13px; } }
 @media (max-width: 600px) { .cl-stats .cl-stat .num { font-size: 16px !important; } .cl-stats.c5 .cl-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; } .cl-scanrow .cl-manual h2 { font-size: 14px; } }
 @media (max-width: 600px) { .cl-stats .cl-stat { display: flex !important; flex-direction: column; align-items: flex-start; gap: 3px; } .cl-stats.v .cl-stat { align-items: center; } .cl-stats .cl-stat .lbl { overflow-wrap: normal; word-break: normal; hyphens: auto; } }

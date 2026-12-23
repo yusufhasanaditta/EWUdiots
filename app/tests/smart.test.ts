@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { syncSnap, syncDiff, riskOf, leaveBy, withGaps, clashesWith, seatsLeft, seatOpened, rolloverTo, shelves, topTags } from "../src/smart.ts";
+import { syncSnap, syncDiff, riskOf, leaveBy, withGaps, clashesWith, seatsLeft, seatOpened, shelves, topTags } from "../src/smart.ts";
 
 const row = (code: string, o = {}) => ({ code, sec: "1", days: "MW", start: "08:30", end: "10:00", room: "AB1-101", ...o });
 const base = () => ({ routineSem: "Fall-2026", routine: [row("CSE207"), row("MAT205", { days: "TR" })], history: { "Fall-2026": [row("CSE207")] }, grades: [{ code: "ENG101", sem: "Spring-2026", grade: "A" }], profile: { cgpa: 3.5 },
@@ -42,11 +42,6 @@ test("clashes ignore the same course, other days and back-to-back classes", () =
 test("seat alerts fire only on a real opening", () => {
   assert.equal(seatsLeft({ seats: 0 }), 0); assert.equal(seatsLeft({}), null);
   assert.equal(seatOpened(0, 2), true); assert.equal(seatOpened(3, 4), false); assert.equal(seatOpened(0, null), false); assert.equal(seatOpened(null, 4), false);
-});
-test("the routine rolls over only on the portal's own dates", () => {
-  const s = { ...base(), history: { "Spring-2027": [row("CSE246")] }, semDates: { "Fall-2026": { start: "2026-09-13", end: "2026-12-28" }, "Spring-2027": { start: "2027-01-12", end: "2027-05-10" } } };
-  assert.equal(rolloverTo(s, "2026-12-23"), ""); assert.equal(rolloverTo(s, "2027-01-05"), ""); assert.equal(rolloverTo(s, "2027-01-12"), "Spring-2027");
-  assert.equal(rolloverTo({ ...s, semDates: {} }, "2027-01-12"), ""); assert.equal(rolloverTo({ ...s, history: {} }, "2027-01-12"), "");
 });
 test("library shelves put your courses first; tags are counted", () => {
   const items = [{ course: "MAT205" }, { course: "MAT205", topic: "Linear algebra, midterm" }, { course: "CSE207", topic: "midterm" }];

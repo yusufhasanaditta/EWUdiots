@@ -20,7 +20,7 @@ export function register(pages, kit) {
     const me = store.use(`club:meetings:${ids.join(",")}`, async () => (await Promise.all(ids.map((id) => api.meetings(id)))).flat(), { ttl: 45e3 });
     const can = c && kit.can(c, "meetings.manage") && kit.feature(c, "meetings");
     return `${c ? kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club") : ""}
-      ${ui.ph("Meetings & Documents", "Plan meetings, manage minutes, track decisions and store important documents.", can ? `<button class="btn primary" id="mt-new">${icon("plus")} New Meeting</button>` : "")}
+      ${ui.ph("Meetings", "", can ? `<button class="btn primary" id="mt-new">${icon("plus")} New</button>` : "")}
       ${ui.view(me, (rows) => {
         const st = rows.map((m) => ({ ...m, _s: status(m) }));
         const n = (s) => st.filter((m) => m._s === s).length;

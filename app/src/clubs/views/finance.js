@@ -20,7 +20,7 @@ export function register(pages, kit) {
     const inc = sum("income"), exp = sum("expense");
     const old = (r) => new Date(r.on_date) < Date.now() - 30 * 864e5;
     return `${kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club")}
-      ${ui.ph("Finance & Budget", "Manage club finances, event budgets, expenses and sponsorships with transparency.", can ? `<button class="btn primary" id="fn-add">${icon("plus")} Add Record</button>` : "")}
+      ${ui.ph("Finance", "", can ? `<button class="btn primary" id="fn-add">${icon("plus")} Add</button>` : "")}
       <div class="cl-stats v">${ui.stat("wallet", "green", ui.money(inc - exp), "Total balance")}${ui.stat("up", "blue", ui.money(inc), "Total income", { d: charts.delta(inc, sum("income", old)) })}
         ${ui.stat("download", "red", ui.money(exp), "Total expenses", { d: charts.delta(exp, sum("expense", old)) })}${ui.stat("chart", "purple", ui.money(Math.max(0, inc - exp)), "Available")}</div>
       ${ui.seg([["overview", "Overview"], ["transactions", "Transactions"], ["budgets", "Budgets"], ["sponsorships", "Sponsorships"], ["reports", "Reports"]], t, (v) => `#/club/finance?c=${c}&tab=${v}`)}

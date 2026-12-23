@@ -4,13 +4,13 @@ An unofficial all-in-one app for East West University students. It ships as a we
 
 ```
 app/                 Website + web app + Android project (Vite, vanilla JS)
-  index.html         Marketing site (redirects into the app inside the Android shell)
+  index.html         Download website (redirects into the app inside the Android shell)
   app.html           The app
   privacy.html, terms.html, delete-account.html
   src/main.js        App shell, dashboard, academics and campus pages
   src/study.js       Study mode: focus timer, flashcards, exam planner, course hubs, XP and badges
   src/art.js         Mascot, confetti, chime, ambient sounds
-  src/site.js        Landing page: install button, scroll reveal
+  src/site.js        Download website: install button, version and changelog, scroll reveal
   src/parser.js      EWU portal text → structured data (tested)
   src/cloud.js       Supabase: sign-in, backup, faculty, reviews, vault, course materials
   src/native.js      Android/iOS: notifications, share, back button

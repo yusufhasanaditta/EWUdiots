@@ -81,16 +81,16 @@ try {
   /* ── 1. Admin opens EWUdiots Club from More ── */
   const A = await person("admin");
   await go(A, "#/more");
-  check("More shows the EWUdiots Club entry", !!(await A.$('.cl-entry[href="#/club/home"]')));
+  check("More shows the EWUdiots Club entry", await until(A, () => !!document.querySelector('.cl-entry[href="#/club/home"]')));
   await click(A, ".cl-entry");
   check("club mode: its own navigation", await until(A, () => document.body.dataset.mode === "club" && !!document.querySelector('#bottom-nav a[href="#/club/explore"]')));
-  check("club home: greeting and my clubs", await hasText(A, "My Clubs") && await hasText(A, "E2ERC"));
+  check("club home: greeting and my clubs", await hasText(A, "Your clubs") && await hasText(A, "E2ERC"));
   check("header: EWUdiots Club brand + disclaimer", await A.evaluate(() => getComputedStyle(document.querySelector(".topbar .mlogo .word"), "::after").content.includes("Club")));
   await shot(A, "01-home");
   await go(A, "#/club/feed");
-  check("feed renders", await hasText(A, "Announcements"));
+  check("feed renders", await hasText(A, "News"));
   await go(A, "#/club/explore");
-  check("explore lists EWU's 23 clubs (+ the test club)", await until(A, () => document.querySelectorAll(".ac-row").length >= 24));
+  check("explore lists EWU's 23 clubs (+ the test club)", await until(A, () => document.querySelectorAll(".ck-club").length >= 24));
   await shot(A, "02-explore");
   await go(A, "#/club/mine");
   check("admin sees their club with Manage", await until(A, (id) => !!document.querySelector(`a[href="#/club/manage?c=${id}"]`), clubId));
@@ -103,6 +103,7 @@ try {
   await typeIn(A, '#iv-form [name="who"]', PEOPLE.member[0]);
   await click(A, "#iv-form button.primary");
   check("invite sent", await hasText(A, `${PEOPLE.member[0]}@std.ewubd.edu`));
+  await shot(A, "03b-invite");
 
   /* ── 3. Members-only post + recruitment form ── */
   await go(A, `#/club/manage?c=${clubId}&tab=posts&new=1`);
@@ -320,17 +321,17 @@ try {
   const eid = (await sql(`select id from public.club_elections where club_id = '${clubId}'`))[0].id;
   const cxid = (await sql(`select id from public.club_collabs where lead_club = '${clubId}'`))[0].id;
   const spid = (await sql(`select id from public.sponsors where added_club = '${clubId}'`))[0].id;
-  const tour = [["space", `#/club/space?c=${clubId}`, "private member workspace"], ["members", `#/club/members?c=${clubId}`, "Club Members"], ["committee", `#/club/committee?c=${clubId}`, "Executive Committee"],
+  const tour = [["space", `#/club/space?c=${clubId}`, "Members only"], ["members", `#/club/members?c=${clubId}`, "Members"], ["committee", `#/club/committee?c=${clubId}`, "Current Committee"],
     ["meetings", `#/club/meetings?c=${clubId}`, "Executive Planning Meeting"], ["meeting", `#/club/meeting?id=${mid}`, "Meeting Agenda"], ["projects", `#/club/projects?c=${clubId}`, "Tech Talk 2026"],
-    ["project-board", `#/club/project?id=${pid}&tab=tasks`, "Task Board"], ["resources", `#/club/resources?c=${clubId}`, "Event Planning"], ["polls", "#/club/polls", "Polls & Voting"],
+    ["project-board", `#/club/project?id=${pid}&tab=tasks`, "Task Board"], ["resources", `#/club/resources?c=${clubId}`, "Event Planning"], ["polls", "#/club/polls", "Create Poll"],
     ["elections", "#/club/elections", "Executive Committee Election 2026"], ["election", `#/club/election?id=${eid}`, "Election Timeline"], ["recruit", `#/club/recruit?form=${formId}`, "Applications"],
-    ["finance", `#/club/finance?c=${clubId}`, "Finance & Budget"], ["analytics", `#/club/analytics?c=${clubId}`, "Membership Growth"], ["analytics-engagement", `#/club/analytics?c=${clubId}&tab=engagement`, "Engagement rate"],
-    ["store", "#/club/store", "E2E Hoodie"], ["products", `#/club/merch?c=${clubId}&tab=products`, "Product & Inventory"], ["orders-admin", `#/club/ordersadmin?c=${clubId}`, "Orders Management"],
-    ["sponsors", "#/club/sponsors", "Sponsorship & Partnership Hub"], ["sponsor", `#/club/sponsor?id=${spid}`, "Sponsor Details"], ["collab", "#/club/collab", "Club Marketplace"], ["collab-detail", `#/club/collab?id=${cxid}`, "Involved Clubs"],
-    ["notifications", "#/club/notifications", "Notifications"], ["help", "#/club/help", "Help Center"], ["privacy", "#/club/privacy", "Privacy & Data Control"], ["me", "#/club/me", "Profile & Settings"],
+    ["finance", `#/club/finance?c=${clubId}`, "Recent Transactions"], ["analytics", `#/club/analytics?c=${clubId}`, "Membership Growth"], ["analytics-engagement", `#/club/analytics?c=${clubId}&tab=engagement`, "Engagement rate"],
+    ["store", "#/club/store", "E2E Hoodie"], ["products", `#/club/merch?c=${clubId}&tab=products`, "Product & Inventory"], ["orders-admin", `#/club/ordersadmin?c=${clubId}`, "Orders"],
+    ["sponsors", "#/club/sponsors", "Likely Sponsors"], ["sponsor", `#/club/sponsor?id=${spid}`, "Sponsor"], ["collab", "#/club/collab", "Work together"], ["collab-detail", `#/club/collab?id=${cxid}`, "Involved Clubs"],
+    ["notifications", "#/club/notifications", "Notifications"], ["help", "#/club/help", "Common Help Topics"], ["privacy", "#/club/privacy", "Profile Visibility"], ["me", "#/club/me", "Account Settings"],
     ["more", "#/club/more", "Run your club"], ["features", `#/club/manage?c=${clubId}&tab=features`, "Merch store"], ["roles", `#/club/manage?c=${clubId}&tab=roles`, "General Secretary"],
-    ["event-list", "#/club/events", "Events & Operations"], ["messages", "#/club/messages", "Messages"], ["home", "#/club/home", "My Clubs"],
-    ["event-page", `#/club/event?id=${evId}`, "Spots filled"], ["checkin", `#/club/checkin?id=${evId}`, "Recent Check-ins"]];
+    ["event-list", "#/club/events", "Events"], ["messages", "#/club/messages", "Messages"], ["home", "#/club/home", "Your clubs"],
+    ["event-page", `#/club/event?id=${evId}`, "seats left"], ["checkin", `#/club/checkin?id=${evId}`, "Recent Check-ins"]];
   for (const [name, hash, text] of tour) {
     await go(A, hash);
     const okText = await hasText(A, text, 15000);

@@ -156,6 +156,7 @@ await go("#/routine");
 check("routine page shows classes", (await app.$$eval(".tt .blk, .tt [data-code], .tt-block", (x) => x.length).catch(() => 0)) > 0 || /CSE106/.test(await app.$eval("#main", (m) => m.textContent)));
 await go("#/planner");
 check("planner has no demo list", !(await app.$eval("#main", (m) => /demo course list/i.test(m.textContent))));
+await app.waitForSelector('[data-course="CSE110"]', { timeout: 6000 }).catch(async () => console.log("planner:", (await app.$eval("#main", (m) => m.innerText)).slice(0, 700)));
 for (const c of ["CSE110", "MAT104", "ENG7102"]) { await app.$eval(`[data-course="${c}"]`, (el) => el.click()); await wait(150); }
 const combos = await app.$eval(".sticky-cart", (x) => x.textContent).catch(() => "");
 check("planner builds clash-free routines from real offered data", /[1-9]\d* clash-free/.test(combos), combos.trim());
@@ -167,6 +168,8 @@ check("chosen combination saved as routine", S2.routineSem === "Spring-2027" && 
 await go("#/grades");
 check("CGPA page computes 3.15", /3\.15/.test(await app.$eval("#main", (m) => m.textContent)));
 await go("#/fees");
+check("fees follow the semester on screen", /No fees for Spring 2027/.test(await app.$eval("#main", (m) => m.textContent)));
+await app.$eval("#top-sem", (x) => x.click()); await wait(400); await app.$eval('[data-semx="Fall-2026"]', (x) => x.click()); await wait(500);
 check("fees page shows deadlines", /87,?700/.test(await app.$eval("#main", (m) => m.textContent)));
 await go("#/vault");
 check("vault shows no sample items for real users", !(await app.$eval("#main", (m) => /Trees & graphs/.test(m.textContent))));

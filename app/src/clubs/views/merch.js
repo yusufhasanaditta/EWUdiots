@@ -1,4 +1,4 @@
-/* Merch administration for a club, from the "Merchandise Dashboard", "Product & Inventory", "Orders Management" and
+/* Merch administration for a club, from the "Merchandise Dashboard", "Product & Inventory", "Orders" and
    "Order Details & Returns" boards (the user's brief: Club Admin / authorised Merch Manager):
    #/club/merch?c=&tab=dashboard|products|returns|coupons|settings · #/club/ordersadmin?c= · #/club/orderadmin?id=
    Permissions: store.manage (products, settings), orders.manage (orders, pickups, returns), payments.verify (TrxIDs),
@@ -143,7 +143,7 @@ export function register(pages, kit) {
     });
   }
 
-  /* ═════════ Orders Management ═════════ */
+  /* ═════════ Orders ═════════ */
   let st = "all", pay = "", q = "", from = "", to = "", page = 1, sel = new Set();
   pages["club/ordersadmin"] = () => {
     const c = kit.param("c") || kit.clubsWith("orders.manage")[0]?.club_id || "";
@@ -151,7 +151,7 @@ export function register(pages, kit) {
     if (kit.param("pay") && !pay) pay = kit.param("pay");
     const oe = ordersE(c);
     return `${kit.back(`#/club/merch?c=${c}`, "Merch")}
-      ${ui.ph("Orders Management", "View, process and manage all merchandise orders.", `${canScan() ? `<button class="btn outline" id="oa-scan">${icon("qr")} Scan pickup</button>` : `<button class="btn outline" id="oa-scan">${icon("qr")} Pickup code</button>`}`)}
+      ${ui.ph("Orders", "", `${canScan() ? `<button class="btn outline" id="oa-scan">${icon("qr")} Scan pickup</button>` : `<button class="btn outline" id="oa-scan">${icon("qr")} Pickup code</button>`}`)}
       ${nav(c, "orders")}
       ${ui.view(oe, (rows) => {
         const n = (s) => rows.filter((o) => o.status === s).length;
@@ -232,7 +232,7 @@ export function register(pages, kit) {
       const rets = store.use(`club:order:ret:${id}`, () => api.returnsFor(id), { ttl: 20e3 }).value || [];
       const steps = progress(o), nexts = nextSteps(o);
       return `${kit.back(`#/club/ordersadmin?c=${o.club_id}`, "Orders")}
-        ${ui.ph("Order Details", "Manage order status, handle returns and process refunds.", `<button class="btn outline" id="od-print">${icon("print")} Print Invoice</button>`)}
+        ${ui.ph("Order Details", "", `<button class="btn outline" id="od-print">${icon("print")} Print Invoice</button>`)}
         <div class="cl-row2"><section class="card"><span class="xs">Order ID</span><div class="row" style="gap:8px"><h2 style="font-size:24px">#${esc(o.code)}</h2>${ui.st(ORDER_STATUS[o.status])}</div><p class="xs">${ui.dateLong(o.created_at)} | ${ui.time(o.created_at)}</p></section>
           <section class="card row nowrap" style="gap:12px">${ui.ava(o.buyer_name, "", "lg")}<div class="min0"><b style="font-size:16px">${esc(o.buyer_name)}</b><p class="xs">${o.student_id ? `ID: ${esc(o.student_id)}` : ""}</p>
             ${o.buyer_phone ? `<p class="small">${icon("phone", "sm")} <a href="tel:${esc(o.buyer_phone)}">${esc(o.buyer_phone)}</a></p>` : ""}${o.buyer_email ? `<p class="small ellipsis">${icon("mail", "sm")} <a href="mailto:${esc(o.buyer_email)}">${esc(o.buyer_email)}</a></p>` : ""}</div></section></div>

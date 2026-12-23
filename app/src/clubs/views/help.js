@@ -10,7 +10,7 @@ const GUIDES = [
   ["health", "How can clubs get medical or first-aid support for events?", "If your club is organizing a tournament, marathon, cultural fest, or large gathering, you can request first-aid standby kits and emergency support by submitting an Event Health Support ticket or visiting the Medical Center with your event approval."],
   ["membership", "How to join a club?", "Open Clubs, choose a club and tap Join (open clubs) or Apply (clubs that review members). If the club invites you, you become a member automatically the next time you sign in — nothing else to do."],
   ["recruitment", "How to apply for club recruitment?", "Recruitment forms appear on the club's page and in your feed. Fill in the form; your name, student ID and email come from your account. You'll get a notification when you're shortlisted, invited to an interview or selected."],
-  ["events", "How to register for an event?", "Open the event and tap Get Ticket (or Register, when the club uses a form). Your QR ticket appears on the event and in More → My Tickets. Show it at the door; the organisers scan it to check you in."],
+  ["events", "How to register for an event?", "Open the event and tap Get ticket (or Register, when the club uses a form). Your QR ticket appears on the event and in More → My Tickets. Show it at the door; the organisers scan it to check you in."],
   ["account", "How to reset your password?", "On the sign-in screen tap “Forgot password”, enter your email and type the code we send you."],
   ["store", "How do merch payments work?", "EWUdiots never handles money. At checkout you pay the club's bKash / Nagad / Rocket number (or cash at pickup) and type the transaction ID. The club checks it and confirms your order. Collect it with your pickup QR and student ID."],
   ["messaging", "Who can message me?", "Only members of a club you're in can send you direct messages, and only inside that club. Report any message with the Report button."],
@@ -27,7 +27,7 @@ export function register(pages, kit) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const guides = GUIDES.filter(([t, title, body]) => (!topic || t === topic) && (!words.length || words.every((w) => `${title} ${body}`.toLowerCase().includes(w))));
     const te = kit.me() && api ? store.use("me:tickets", api.tickets, { ttl: 30e3 }) : { value: [] };
-    return `${ui.ph("Help Center", "Get support, find answers, and suggest improvements")}
+    return `${ui.ph("Help", "")}
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="hp-q" type="search" placeholder="Search for help articles, guides, or issues…" value="${esc(q)}" autocomplete="off"></div>
       <div class="cl-help mt">${[["problem", "t-purple", "#4f2bff", "chat", "Report a Problem", "Facing an issue? Let us know."], ["feature", "t-green", "#16a34a", "bulb", "Suggest a Feature", "Share your ideas to make EWUdiots better."],
         ["question", "t-blue", "#2563eb", "help", "Ask a Question", "Get help from our support team."], ["guides", "t-pink", "#e11d48", "book", "Browse Guides", "Learn how to use club features."]].map(([k, cl, bg, ic, t, d]) => `<button class="${cl}" data-act="${k}"><span class="big" style="background:${bg}">${icon(ic)}</span><b>${t}</b><span>${d}</span></button>`).join("")}</div>

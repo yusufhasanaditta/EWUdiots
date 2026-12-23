@@ -20,8 +20,8 @@ export function register(pages, kit) {
     const id = kit.param("id"); if (id) return detail(id);
     const t = kit.param("tab") || "explore", mine = kit.clubsWith("collab.manage").filter((m) => kit.feature(m.club_id, "collab"));
     const ae = allE(), ce = store.use("clubs:all", api.listClubs, { ttl: 5 * 60e3 }), counts = store.use("clubs:counts", api.counts, { ttl: 60e3 }).value || {};
-    return `${ui.ph("Club Marketplace & Collaboration", "Discover clubs, collaborate, organize joint events and grow together.", mine.length ? `<button class="btn primary" id="cb-new">${icon("plus")} Propose a collaboration</button>` : "")}
-      ${mine.length ? `<nav class="rp-tabs" role="tablist">${[["explore", "Explore Clubs"], ["requests", "Collaboration Requests"], ["history", "Partnership History"]].map(([v, l]) => `<a role="tab" href="#/club/collab?tab=${v}" aria-selected="${t === v}">${l}</a>`).join("")}</nav>` : ""}
+    return `${ui.ph("Work together", "", mine.length ? `<button class="btn primary" id="cb-new">${icon("plus")} Propose</button>` : "")}
+      ${mine.length ? `<nav class="rp-tabs" role="tablist">${[["explore", "Clubs"], ["requests", "Requests"], ["history", "History"]].map(([v, l]) => `<a role="tab" href="#/club/collab?tab=${v}" aria-selected="${t === v}">${l}</a>`).join("")}</nav>` : ""}
       ${t === "requests" && mine.length ? requests(mine) : t === "history" && mine.length ? history(mine) : `
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="cb-q" type="search" placeholder="Search clubs, events, collaborations…" value="${esc(q)}" autocomplete="off"></div>
       <div class="rv-chips">${[["all", "All Clubs"], ...Object.entries(CATEGORIES)].map(([v, l]) => `<button data-cat="${v}" aria-pressed="${cat === v}">${l}</button>`).join("")}</div>
@@ -63,7 +63,7 @@ export function register(pages, kit) {
       const lead = kit.can(x.lead_club, "collab.manage"), clubs = accepted(x), mine = kit.clubsWith("collab.manage").filter((m) => kit.feature(m.club_id, "collab"));
       const canAsk = mine.filter((m) => !(x.club_collab_clubs || []).some((r) => r.club_id === m.club_id && ["lead", "accepted", "requested"].includes(r.status)));
       const inside = clubs.some((r) => kit.membership(r.club_id)?.rank <= 4);
-      return `${ui.ph("Club Collaboration Hub", "Join forces with other clubs for bigger and better initiatives.")}
+      return `${ui.ph("Collaboration", "")}
         <section class="cb-top"><div class="cb-cover">${x.cover_url ? `<img src="${esc(x.cover_url)}" alt="">` : `<h2>${esc(x.title)}</h2>`}${x.starts_at ? `<span class="cx-dbox"><b>${ui.when(x.starts_at, { day: "2-digit" })}</b>${ui.when(x.starts_at, { month: "short" })}</span>` : ""}</div>
           <div class="cb-info"><div class="row" style="gap:6px"><span class="cb-tag t3">${esc(KIND[x.kind])}</span>${x.tags.map((t, i) => `<span class="cb-tag t${i % 2 ? 2 : 0}">${esc(t)}</span>`).join("")}${ui.st(STATUS[x.status])}</div>
             <h2>${esc(x.title)}</h2><p>${icon("users", "sm")} ${clubs.map((r) => esc(r.clubs?.name)).join(" × ") || esc(x.clubs?.name || "")}</p>

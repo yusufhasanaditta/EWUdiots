@@ -191,7 +191,7 @@ try {
   // ── Landing ──
   await p.setViewport({ width: 1440, height: 900 });
   await p.goto(BASE + "/", { waitUntil: "networkidle0" }); await wait(800);
-  check("landing: liquid hero", (await p.$$eval(".hero .liquid i", (i) => i.length)) === 4);
+  check("landing: the day walk-through has a screen for every stop", await p.$$eval("[data-shot]", (l) => l.length) === await p.$$eval("[data-phone] img", (l) => l.length));
   check("landing: live campus news", (await p.$$eval("#lnews .ncard", (c) => c.length)) === 3);
   check("landing: alumni numbers from the data", Number(await p.$eval("#al-n", (e) => e.dataset.to)) >= 90);
   check("landing: no horizontal scroll", await noHScroll());

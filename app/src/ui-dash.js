@@ -3,14 +3,13 @@
    Rules (risk, gaps, leave time, sync diff, rollover) are in src/smart.ts; the day route is shared with the Routine page. */
 import { tideHtml, hourglassHtml, sandLeft, fillOf } from "./tide.ts";
 import { attendanceRoom } from "./portaldata.ts";
-import { riskOf, leaveBy, withGaps, rolloverTo } from "./smart.ts";
+import { riskOf, leaveBy, withGaps } from "./smart.ts";
 
 export function install(ctx, { homeLite, eventsCard, classNote, needsVerify }) {
-  const { pages, icon, esc, $, $$, toast } = ctx;
+  const { pages, icon, esc, $, $$ } = ctx;
   const S = () => ctx.S, t = ctx.t;
   const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const sem = (s) => esc(String(s || "").replace("-", " "));
-  const semAfter = (s) => { const [k, y] = String(s).split("-"); return k === "Spring" ? `Summer-${y}` : k === "Summer" ? `Fall-${y}` : `Spring-${Number(y) + 1}`; };
   const pl = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
   const dur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
   const ago = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${pl(Math.round(m / 1440), "day")} ago`; };
@@ -34,18 +33,6 @@ export function install(ctx, { homeLite, eventsCard, classNote, needsVerify }) {
   };
 
   /* ───────── The next semester has started: offer the switch, never do it silently ───────── */
-  ctx.rolloverCard = () => {
-    const next = S().demo ? "" : rolloverTo(S(), isoOf(new Date()));
-    return next ? `<section class="alert green hm-roll"><span class="a-ic">${icon("sparkle")}</span><div class="grow"><b>${sem(next)} has started</b><p>Make it your current routine. ${sem(S().routineSem)} stays under past semesters.</p></div><button class="btn sm primary" data-rollover="${esc(next)}">Switch to ${sem(next)}</button></section>` : "";
-  };
-  ctx.mountRollover = (el) => $("[data-rollover]", el)?.addEventListener("click", (e) => {
-    const St = S(), next = e.currentTarget.dataset.rollover, gone = new Set((St.dropped || []).filter((d) => d.sem === next).map((d) => d.code));
-    if (St.routineSem && St.routine.length) St.history = { ...St.history, [St.routineSem]: St.routine.map(({ id, ...r }) => r) };
-    St.routine = St.history[next].filter((r) => !gone.has(r.code)).map((r) => ({ ...r, id: ctx.uid() })); St.routineSem = next;
-    ctx.logEvent("Academic", "calendar", "green", `${next.replace("-", " ")} is your current semester`, "Your last semester's routine is kept under past semesters.", "#/routine");
-    ctx.save(); ctx.rerender(); toast(`${next.replace("-", " ")} is now your routine`, "success");
-  });
-
   /* ───────── The trip card ───────── */
   const stop = (cls, label, time, sub = "") => `<li class="${cls}"><i aria-hidden="true"></i><span>${label}</span><b class="num">${time}</b>${sub ? `<small>${sub}</small>` : ""}</li>`;
   function tripCard(nc) {
@@ -68,13 +55,14 @@ export function install(ctx, { homeLite, eventsCard, classNote, needsVerify }) {
   function restCard() {
     const St = S(), today = isoOf(new Date());
     if (!St.routine.length) return `<section class="trip is-rest"><div class="trip-top"><span class="trip-chip">${icon("calendar", "sm")} No routine yet</span></div><b class="trip-code">Add your routine</b><p class="trip-title">Sync your Class Schedule and your next class, room and countdown show here.</p><div class="trip-act"><a class="btn sm trip-go" href="#/sync">${icon("sync", "sm")} Sync portal</a><a class="btn sm trip-alt" href="#/routine?add=1">${icon("plus", "sm")} Add by hand</a></div></section>`;
-    const cur = ctx.acal?.semInfo().range, over = Boolean(cur?.end && today > cur.end), key = ctx.semesterKey(St.routineSem);
-    const synced = Object.keys(St.history || {}).filter((k) => St.history[k]?.length && ctx.semesterKey(k) > key).sort((a, b) => ctx.semesterKey(a) - ctx.semesterKey(b))[0], next = synced || semAfter(St.routineSem);
-    const r = ctx.acal?.semInfo(next).range, known = r?.exact || St.semDates?.[next]?.start, date = known && r.start > today ? r.start : "";
-    const days = date ? Math.round((new Date(date + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5) : 0;
-    return `<section class="trip is-rest"><div class="trip-top"><span class="trip-chip">${icon("sun", "sm")} ${over ? "Semester break" : "No classes ahead"}</span>${days ? `<span class="trip-day">${pl(days, "day")} to go</span>` : ""}</div>
-      <b class="trip-code">${over ? `${sem(St.routineSem)} classes are over` : "Nothing in the next two weeks"}</b><p class="trip-title">${date ? `${sem(next)} classes start ${esc(new Date(date + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}.` : over ? `We'll show the first class of ${sem(next)} once its dates are out.` : "Your routine picks up again after the holidays."}</p>
-      <div class="trip-act">${synced ? `<a class="btn sm trip-go" href="#/routine?sem=${encodeURIComponent(synced)}">${icon("calendar", "sm")} See ${sem(synced)} routine</a>` : `<a class="btn sm trip-go" href="#/planner">${icon("calcheck", "sm")} Plan ${sem(next)}</a>`}<a class="btn sm trip-alt" href="#/calendar">${icon("calendar", "sm")} Calendar</a></div></section>`;
+    const cur = St.routineSem, phase = ctx.semPhase(), live = ctx.liveSem(), f = ctx.semFacts(cur), start = ctx.semRangeOf(phase === "next" ? cur : live).start, wait = start > today;
+    const days = wait ? Math.round((new Date(start + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5) : 0, when = esc(new Date(start + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }));
+    const shell = (ic, chip, big, line, acts, more = "") => `<section class="trip is-rest"><div class="trip-top"><span class="trip-chip">${icon(ic, "sm")} ${chip}</span>${days ? `<span class="trip-day">${pl(days, "day")} to go</span>` : ""}</div><b class="trip-code">${big}</b><p class="trip-title">${line}</p>${more}<div class="trip-act">${acts}</div></section>`;
+    const go = (href, ic, l, alt = "") => `<a class="btn sm trip-${alt || "go"}" href="${href}">${icon(ic, "sm")} ${l}</a>`;
+    if (phase === "next") return shell("calendar", "Next semester", `${sem(cur)} starts ${days <= 1 ? "tomorrow" : `in ${days} days`}`, `First classes on ${when}. ${pl(f.courses, "course")} on your routine.`, go("#/routine", "calendar", "See routine") + go("#/planner", "calcheck", "Plan courses", "alt"));
+    if (phase === "past") return shell("cap", "Finished", `${sem(cur)} is done`, wait ? `${sem(live)} classes start ${when}.` : `You're looking back. ${sem(live)} is running now.`, go("#/grades", "bars", "See results") + go(`#/sync?parts=schedule`, "sync", `Sync ${sem(live)}`, "alt"),
+      `<dl class="trip-sum"><div><dt>Courses</dt><dd class="num">${f.courses}</dd></div><div><dt>Attended</dt><dd class="num">${f.attPct === null ? "—" : `${f.attPct}%`}</dd></div><div><dt>GPA</dt><dd class="num">${f.gpa ? f.gpa.toFixed(2) : "—"}</dd></div></dl>`);
+    return shell("sun", "No classes ahead", "Nothing in the next two weeks", "Your routine picks up again after the holidays.", go("#/calendar", "calendar", "Calendar"));
   }
 
   /* ───────── Cards ───────── */
@@ -154,7 +142,7 @@ export function install(ctx, { homeLite, eventsCard, classNote, needsVerify }) {
       <div class="hm-find"><button class="hm-search" type="button" id="hm-q">${icon("search")}<span>${t("Search courses, rooms, teachers")}</span></button><a class="hm-ask" href="#/ask" aria-label="Ask EWUdiots">${icon("sparkle")}<span>${t("Ask EWUdiots")}</span></a></div>
       <nav class="hm-acts" aria-label="Quick actions">${ACTIONS.map(([id, ic, tone, l]) => `<a data-kubai-trigger href="#/${id}">${ctx.tileIcon(ic, tone)}<span>${t(l)}</span></a>`).join("")}</nav>
       <div class="hm-chips">${chips.map(([h, ic, l, tone]) => `<a class="hm-chip ${tone}" href="${h}">${icon(ic, "sm")} ${l}</a>`).join("")}</div>
-      ${ctx.rolloverCard()}${verify}
+      ${verify}
       <div class="hm-grid"><div class="hm-col">${nc ? tripCard(nc) : restCard()}${card("hm-today", "Today", ["#/routine", "Routine"], todayBody)}${tasks}${semCard()}</div>
         <div class="hm-col">${meterCard(R)}${moneyCard()}${syncCard()}</div></div>
       ${campus ? `<div class="hm-campus"><h2>${t("On campus")}</h2>${campus}</div>` : ""}${ctx.community.homeNews()}</div>`;
@@ -166,7 +154,7 @@ export function install(ctx, { homeLite, eventsCard, classNote, needsVerify }) {
     clearInterval(timer);
     $("#home-upd-refresh", el)?.addEventListener("click", () => location.reload());
     $("#hm-q", el)?.addEventListener("click", ctx.palette);
-    ctx.mountDayRoute(el); ctx.mountRollover(el);
+    ctx.mountDayRoute(el);
     const trip = $(".trip[data-at]", el); if (!trip) return;
     const at = Number(trip.dataset.at), start = Number(trip.dataset.start), live = trip.dataset.live === "1", cd = $("#nc-cd", trip), glass = $("#nc-hg", trip), tide = $("#nc-tide", trip);
     const tick = () => {

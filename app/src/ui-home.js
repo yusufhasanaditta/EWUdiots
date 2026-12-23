@@ -115,11 +115,11 @@ export function install(ctx) {
       ["cards", "cards", "#e0457b", "Flashcard Duel", due ? `${due} cards waiting` : "Win your daily review", due ? `${due}` : "Ready"],
       ["me", "trophy", "#f08a24", "Trophy Room", "Badges and records", `${ctx.study.unlockedCount()} won`],
       ["map", "map", "#0ea5e9", "Campus Quest", "Walk the campus in 3D", "Explore"],
-      ["whatif", "bars", "#15122e", "CGPA Boss Fight", "What grade do you need?", "Plan"],
+      ["whatif", "bars", "#7c3aed", "CGPA Boss Fight", "What grade do you need?", "Plan"],
       ["exams", "exam", "#16a34a", "Exam Raid", "A revision plan per exam", "Prep"]].filter(([id]) => ctx.pages[id]);
     return `<section class="arcade-head mt"><div class="row between nowrap" style="gap:10px"><div class="min0"><h2 class="mgroup-h" style="margin:0">Arcade</h2><p class="xs" style="margin:2px 0 0">Level ${L.n} · ${esc(L.name)} · ${streak}-day streak</p></div>
         <span class="xp-pill">${icon("zap", "sm")} ${L.xp} XP</span></div><div class="xp-bar mt-s" role="progressbar" aria-valuenow="${L.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progress to level ${L.n + 1}"><i style="width:${L.pct}%"></i></div><p class="xs mt-s">${L.toNext} XP to level ${L.n + 1}</p></section>
-      <div class="arcade mt-s">${GAMES.map(([id, ic, bg, t, d, lv]) => `<a class="arc" href="#/${id}" style="background:${bg}"><span class="lvl">${esc(lv)}</span>${icon(ic)}<b>${t}</b><span>${d}</span></a>`).join("")}</div>`;
+      <div class="arcade mt-s">${GAMES.map(([id, ic, bg, t, d, lv]) => `<a class="arc" href="#/${id}" style="--ac:${bg}"><span class="lvl">${esc(lv)}</span>${icon(ic)}<b>${t}</b><span>${d}</span></a>`).join("")}</div>`;
   };
   /* The maker of EWUdiots (About page). */
   const devCard = () => `<section class="dev-card mt" aria-label="Made by">
@@ -162,7 +162,6 @@ export function install(ctx) {
       <section class="card settings-list">
         ${row("pf-theme", "theme", "Theme", "Light, dark or match your device", { auto: "System", light: "Light", dark: "Dark" }[St.theme])}
         ${row("pf-lang", "globe", "Language", "For the menus and Home", St.settings.lang === "bn" ? "বাংলা" : "English")}
-        <div class="lrow"><span class="itile purple">${icon("globe")}</span><span class="body"><b>Language</b><span>বাংলা coming soon</span></span><span class="small muted">English</span></div>
         <div class="lrow"><span class="itile purple">${icon("bell")}</span><span class="body"><b>Notifications</b><span>Classes, deadlines and payments</span></span><label class="switch"><input type="checkbox" id="set-notify" ${St.settings.notify ? "checked" : ""} aria-label="Notifications"></label></div>
         <a class="lrow" href="#/alarms"><span class="itile purple">${icon("clock")}</span><span class="body"><b>Class alarms</b><span>${St.settings.alarms.on ? St.settings.alarms.offsets.map(ctx.fmtBefore).join(", ") + " before each class" : "Off"}</span></span>${icon("chevR", "chev")}</a>
         <a class="lrow" href="#/sync"><span class="itile purple">${icon("sync")}</span><span class="body"><b>Data Sync</b><span>Re-sync academic data from portal${St.lastImport ? ` · last ${ctx.fmtDate(St.lastImport)}` : ""}</span></span>${icon("chevR", "chev")}</a>

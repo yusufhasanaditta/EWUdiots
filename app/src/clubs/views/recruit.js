@@ -31,9 +31,9 @@ export function register(pages, kit) {
       const re = respE(fid), rows = re.value || [], max = maxOf(form);
       const n = (s) => rows.filter((r) => r.status === s).length;
       const club = form.clubs || {};
-      // "Recruitment Management" board: title, status chips with counts, the cycle card, tabs, then the tab's content.
-      const create = kit.can(form.club_id, "forms.create") ? `<a class="btn primary" href="#/club/manage?c=${form.club_id}&tab=forms&new=1">${icon("plus")} Create New Recruitment</a>` : "";
-      return `${kit.back("#/club/recruit", "All recruitment")}${ui.ph("Recruitment Management", "Manage applications for club recruitments, review candidates and select new members.", create)}
+      // "Applications" board: title, status chips with counts, the cycle card, tabs, then the tab's content.
+      const create = kit.can(form.club_id, "forms.create") ? `<a class="btn primary" href="#/club/manage?c=${form.club_id}&tab=forms&new=1">${icon("plus")} Start recruiting</a>` : "";
+      return `${kit.back("#/club/recruit", "All recruitment")}${ui.ph("Applications", "", create)}
         <div class="rv-chips">${[["all", `All (${rows.length})`], ["pending", `Pending (${n("pending")})`], ["shortlisted", `Shortlisted (${n("shortlisted")})`], ["interview", `Interview (${n("interview")})`], ["accepted", `Selected (${n("accepted")})`], ["rejected", `Rejected (${n("rejected")})`]].map(([v, l]) => `<button data-st="${v}" aria-pressed="${st === v && tab === "applications"}">${l}</button>`).join("")}</div>
         <section class="rv-cycle card mt-s"><span class="rv-poster">${club.cover_url ? `<img src="${esc(club.cover_url)}" alt="" loading="lazy">` : `<b>${esc(form.title)}</b>`}</span>
           <div class="min0 grow"><b class="rv-title">${esc(form.title)}</b><span class="row nowrap" style="gap:6px">${ui.logo(club, "xs")} ${esc(club.name || "")}</span>
@@ -52,13 +52,13 @@ export function register(pages, kit) {
     const fe = store.use(`me:recforms:${clubs.map((c) => c.club_id).join(",")}`, async () => (await Promise.all(clubs.map((c) => api.recruitForms(c.club_id)))).flat(), { ttl: 60e3 });
     const maker = kit.clubsWith("forms.create")[0];
     const create = maker ? `#/club/manage?c=${maker.club_id}&tab=forms&new=1` : "";
-    return ui.ph("Club Recruitment", "Create, manage, and track your recruitment cycles") + ui.view(fe, (forms) => {
+    return ui.ph("Recruitment", "") + ui.view(fe, (forms) => {
       const all = forms.flatMap((f) => f.form_responses || []), n = (s) => all.filter((r) => r.status === s).length;
       const list = [...forms].sort((a, b) => (order === "new" ? 1 : -1) * (new Date(b.created_at) - new Date(a.created_at)) || 0);
       if (order === "most") list.sort((a, b) => (b.form_responses?.length || 0) - (a.form_responses?.length || 0));
       const ST = { open: ["Active", "blue"], closed: ["Closed", "gray"], draft: ["Draft", "amber"] };
       return `<div class="cl-stats">${ui.stat("users", "blue", all.length, "Total Applications")}${ui.stat("clock", "green", n("pending"), "Under Review")}${ui.stat("file", "red", n("shortlisted") + n("interview"), "Shortlisted")}${ui.stat("checkc", "green", n("accepted"), "Selected")}</div>
-        ${create ? `<a class="btn primary block mt" href="${create}">${icon("plus")} Create New Recruitment</a>` : ""}
+        ${create ? `<a class="btn primary block mt" href="${create}">${icon("plus")} Start recruiting</a>` : ""}
         <div class="row between mt" style="align-items:center"><h2 class="cl-gh" style="margin:0">Recruitment Cycles</h2>${ui.select("rc-order", [["new", "Latest First"], ["old", "Oldest First"], ["most", "Most Applications"]], order)}</div>
         ${list.length ? `<div class="rc-cycles">${list.map((f) => {
           const c = f.clubs || {}, q = (f.fields || []).filter((x) => x.type !== "section").length, secs = (f.fields || []).filter((x) => x.type === "section").length || 1;

@@ -72,3 +72,18 @@ html .hd-saved { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
 
 /* Phones: the search button shrinks to fit beside the menu button; the shortcut hint hides. */
 @media (max-width: 720px) { html .adm-top { gap: 8px; padding: 10px 12px; } html .adm-search { min-width: 0; flex: 1; } html .adm-search .kbd { display: none; } html .adm-top .pill { display: none; } html .adm-top .btn.outline { display: none; } }
+
+/* v2.46: the console on the app's shared look (v246.css): flat cards, solid ink sidebar, violet for the main action only. */
+#ewu .adm-side { background: #15131f; } #ewu .adm-side::before, #ewu .adm-side::after, #ewu .kpi::after, #ewu .adm-hero::before { display: none; }
+#ewu .adm-group { color: #a09dae; text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 600; }
+#ewu .adm-nav a { color: #cbc9d5; } #ewu .adm-nav a .icon { color: inherit; } #ewu .adm-nav a[aria-current="page"] { background: #fff; color: #15131f; box-shadow: none; } #ewu .adm-nav a[aria-current="page"] .icon { color: #7c3aed; }
+#ewu .adm-top { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; } #ewu .adm-search { border-color: transparent; min-height: 26px; }
+#ewu .adm-head .itile { background: var(--primary-l); color: var(--primary); box-shadow: none; }
+#ewu .adm-body :is(.card, .kpi) { border-color: transparent; border-radius: 16px; box-shadow: none; }
+#ewu .adm-hero { background: #23198f; border-radius: 20px; } #ewu .hd-b.staff { background: #7c3aed; }
+@media (hover: hover) { #ewu .adm-nav a[aria-current="page"]:hover { background: #fff; color: #15131f; } #ewu .kpi:hover { transform: none; box-shadow: 0 6px 20px rgba(21, 19, 31, .08); } }
+#ewu .adm-body .seg { background: var(--quiet); border: 0; border-radius: 12px; }
+#ewu .adm-me :is(.btn, .icon-btn) { background: transparent; color: #cbc9d5; }
+#ewu .adm-search > .icon { position: static; }
+#ewu .icon.ph { stroke: none; fill: currentColor; } #ewu .icon.ph .ph-s { display: none; }
+#ewu .itile .icon.ph .ph-l { display: none; } #ewu .itile .icon.ph .ph-s { display: inline; }

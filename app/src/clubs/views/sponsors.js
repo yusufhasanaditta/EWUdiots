@@ -19,11 +19,11 @@ export function register(pages, kit) {
     if (!api) return kit.gate("sponsors");
     const se = store.use("sponsors:all", api.sponsors, { ttl: 5 * 60e3 }), oe = store.use("sponsors:opps", api.sponsorOpportunities, { ttl: 5 * 60e3 });
     const mine = kit.clubsWith("sponsors.manage").filter((m) => kit.feature(m.club_id, "sponsors"));
-    return `${ui.ph("Sponsorship & Partnership Hub", "Find sponsors, manage partnerships and grow your club's impact.", mine.length ? `<button class="btn primary" id="sp-add">${icon("plus")} Add sponsor</button><a class="btn outline" href="#/club/sponsors?manage=${mine[0].club_id}">${icon("briefcase")} My club's deals</a>` : "")}
+    return `${ui.ph("Sponsors", "", mine.length ? `<button class="btn primary" id="sp-add">${icon("plus")} Add sponsor</button><a class="btn outline" href="#/club/sponsors?manage=${mine[0].club_id}">${icon("briefcase")} Our deals</a>` : "")}
       ${kit.param("manage") ? manage(kit.param("manage")) : `
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="sp-q" type="search" placeholder="Search sponsors, partners, industries…" value="${esc(q)}" autocomplete="off"></div>
       <nav class="cl-seg mt-s">${[["all", "All"], ...Object.entries(KINDS)].map(([v, l]) => `<button data-k="${v}" aria-pressed="${kind === v}">${l}</button>`).join("")}</nav>
-      <section class="cl-banner"><h2>Let's Create Bigger Opportunities <span style="color:var(--lime)">Together.</span></h2><p style="opacity:.9;max-width:420px">Connect with brands, organizations and alumni to support meaningful student initiatives.</p><button class="btn mt-s" id="sp-find" type="button">Find Sponsors ${icon("arrow", "sm")}</button></section>
+      <section class="cl-banner"><h2>Find a sponsor for your next event</h2><p style="opacity:.9;max-width:420px">Companies that back student events, with how likely each one is to say yes.</p><button class="btn mt-s" id="sp-find" type="button">Find sponsors</button></section>
       ${ui.view(se, (rows) => {
         const words = q.toLowerCase().split(/\s+/).filter(Boolean);
         const list = rows.filter((s) => s.status === "approved" && (kind === "all" || s.kind === kind) && (!words.length || words.every((w) => `${s.name} ${s.industry} ${s.tagline}`.toLowerCase().includes(w))));
@@ -125,7 +125,7 @@ export function register(pages, kit) {
       const pe = store.use(`sponsor:profile:${id}`, () => api.sponsorProfile(id), { ttl: 5 * 60e3 }), p = pe.value || {};
       const pk = store.use("sponsors:packages", api.allPackages, { ttl: 5 * 60e3 }).value || [];
       const asks = kit.clubsWith("sponsors.manage");
-      return `${ui.ph("Sponsor Details & Collaboration", "Explore details, packages and past collaborations.")}
+      return `${ui.ph("Sponsor", "")}
         <section class="card row" style="gap:16px;flex-wrap:wrap">${logoOf(s, "xl")}<div class="grow min0"><h1 style="font-size:24px">${esc(s.name)} ${s.verified ? icon("checkc", "sm") : ""}</h1><p class="xs">${esc(s.industry)}${s.location ? ` · ${icon("pin", "sm")} ${esc(s.location)}` : ""}</p><p>${esc(s.tagline)}</p></div>
           <div class="stack" style="gap:8px">${s.website ? `<a class="btn primary" href="${esc(s.website)}" target="_blank" rel="noopener noreferrer">Visit Website ${icon("external", "sm")}</a>` : ""}${s.email ? `<a class="btn outline" href="mailto:${esc(s.email)}">${icon("mail")} Contact Sponsor</a>` : ""}</div></section>
         <nav class="cl-seg sm mt">${[["sp-ov", "Overview"], ["sp-pk", "Sponsorship Packages"], ["sp-pc", "Past Collaborations"]].map(([v, l], i) => `<button type="button" data-jump="${v}" aria-pressed="${!i}">${l}</button>`).join("")}</nav>

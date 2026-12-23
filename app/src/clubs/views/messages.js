@@ -17,7 +17,7 @@ export function register(pages, kit) {
   pages["club/messages"] = () => {
     const g = kit.gate("your messages"); if (g) return g;
     const mine = kit.myClubs();
-    const head = ui.ph("Messages", "Stay connected with your club members", mine.length ? `<button class="btn primary round" id="ms-new" aria-label="New message">${icon("plus")}</button>` : "");
+    const head = ui.ph("Messages", "", mine.length ? `<button class="btn primary round" id="ms-new" aria-label="New message">${icon("plus")}</button>` : "");
     if (!mine.length && !kit.memberships().loading) return head + ui.emptyBox("chat", "Join a club to start chatting", "Club chats and direct messages open once you're a member.", `<a class="btn primary" href="#/club/explore">Find clubs</a>`);
     const ce = store.use("me:channels", api.channels, { ttl: 20e3 });
     return `${head}

@@ -5,6 +5,24 @@ It comes from the founder's own boards in `UI Design/` (never committed) plus th
 Tokens live in `app/src/styles.css` (`:root`), motion and depth in `app/src/fx.css` + `app/src/motion.js`, the premium
 layer in `app/src/v227.css`, club tokens in `app/src/clubs/clubs-v2.css`. Use token names, never raw hex in components.
 
+## 0. One look for every screen (v2.46, wins over anything below that disagrees)
+
+Modelled on ride and food delivery apps: open, see the one thing you need, act with one thumb.
+
+- **Where it lives.** `app/src/v246.css` (student side, admin) and `app/src/clubs/club246.css` (clubs, `ck-*` classes).
+  Rules start with `#ewu` (the id on `<html>`), so they beat every older release file without `!important`.
+- **Canvas and cards.** Grey canvas `#f4f4f6`, flat white cards, radius 16, no border, no shadow. Dark: `#0c0b11` / `#18171f`.
+- **Colour has a job.** Solid violet = the one main action. Quiet grey (`--quiet`) = every other button. Ink (`--ink`) =
+  the selected tab or chip. Everything else is a course colour, a status, or a club's own colour (`--cc`).
+- **One hero per screen** on `--grad-hero`. No glow, no gradient buttons, no blobs outside it.
+- **Page head**: title and its action share a row, one short sentence under them. Tabs are a sideways row of pills.
+- **Semester chip.** Screens that show one semester (Home, Routine, Attendance, Courses, CGPA, Fees, Analytics) carry it in
+  the top bar. Rules in `src/semester.ts`; reminders and plans always use the running semester, not the one on screen.
+- **Clubs** use the same tokens. A club is recognised by its colour, round logo and big initials on its cover:
+  `ui.cover`, `ui.clubCard`, `ui.eventCard`, `ui.agendaRow`, `ui.followBtn`.
+- **Website**: `index.html` + `src/landing.css` (a student's day as a route); legal pages use `src/site.css`. Screenshots
+  come from the real app with sample data. Never invent testimonials or user numbers.
+
 ## 1. Visual theme
 
 Premium, playful, student-first: *"More than a university. A vibe."* A soft lavender-white canvas, white cards,

@@ -4,8 +4,10 @@ import { readText, isImageFile } from "./ocr.js";
 import { start as portalStart, signIn as portalSignIn, readAll as portalRead, stepsFor, PARTS, ALL_PARTS } from "./portalsync.js";
 import { runAssist, planPicks, cfgProblem } from "./autoadvise.ts";
 import { apiToParsed, normSemester } from "./parser.js";
+import { iso } from "./semplan.js";
+import { activeSem, admitSem, logSync, mergeAttendance, semKey, semRange } from "./semester.ts";
 import { syncSnap, syncDiff } from "./smart.ts";
-import { attendanceFrom, ledgerFrom, offeredCourses, marksFromPortal } from "./portaldata.ts";
+import { attendanceFrom, attendanceUnread, ledgerFrom, offeredCourses, marksFromPortal } from "./portaldata.ts";
 
 export function install(ctx) {
   const { pages, icon, esc, uid, $, $$, toast, busy } = ctx;
@@ -64,6 +66,7 @@ export function install(ctx) {
       <div class="privacy">${icon("shield")}<div><b>Your Privacy, Our Priority</b><p>We never read your NID, address, phone or password. Your data stays on your device and is used only to make your experience better.</p></div></div>
       <div class="row nowrap mt" style="align-items:flex-end"><div class="mascot-card" style="background:none;padding:0;min-height:0;flex:1"><img src="/img/mascot-thumbs.webp" alt="" style="width:120px;margin:0"><span class="scribble" style="font-size:22px;transform:rotate(-8deg)">Easy and<br>Secure!${ctx.swoosh}</span></div>
         <button class="btn primary lg" id="sy-go">Continue ${icon("arrow")}</button></div>
+      ${ctx.semReport()}
       ${!S().onboarded ? `<p class="xs" style="text-align:center;margin-top:14px"><a href="#" id="sy-demo">Just exploring? Try with demo data</a></p>` : ""}</div>`;
   };
 
@@ -140,7 +143,7 @@ export function install(ctx) {
   const summary = (r) => [r.routine.length && `${new Set(r.routine.map((x) => x.code)).size} courses`, r.grades.length && `${r.grades.length} grades`, r.payments.schedule.length && `${r.payments.schedule.length} fee deadline${r.payments.schedule.length > 1 ? "s" : ""}`,
     r.offered.length && `${r.offered.length} offered sections`, r.history && Object.keys(r.history).length > 1 && `${Object.keys(r.history).length} semesters of classes`, r.ledger && "your fee ledger", r.portalAtt && "attendance", r.portalOffered && `${r.portalOffered.courses.length} offered courses with live seats`, r.curriculum?.length && `${r.curriculum.length} curriculum courses`, r.degree.length && "degree progress", Object.keys(r.profile).length && "your profile"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
   function mergeResults(list) {
-    const out = ctx.mergeParsed(list);
+    const out = ctx.mergeParsed(list, new Date(), activeSem(iso(Date.now()), (s) => semRange(s, ctx.acal?.eventsOf(s) || [], { ...S().semDates, ...Object.assign({}, ...list.map((x) => x.semDates || {})) })));
     out.routine = out.routine.map((r) => ({ ...r, id: uid(), keep: true }));
     return out;
   }
@@ -235,6 +238,13 @@ export function install(ctx) {
     const sem = normSemester(api?.offeredAllSem || "");
     return { portalAtt: sems.length ? { at: new Date().toISOString(), sems } : null, ledger, portalOffered: rows.length && sem ? { sem, updated: new Date().toISOString(), courses: offeredCourses(rows) } : null };
   }
+  /* Per-semester counts and failures of this read (Sync → What's synced). */
+  function semEntries(api, r) {
+    const raw = api?.attendance, unread = Object.fromEntries(attendanceUnread(raw, r.portalAtt?.sems || [])), count = (list) => Object.entries(list.reduce((m, x) => { if (x.sem) m[x.sem] = (m[x.sem] || 0) + 1; return m; }, {}));
+    return [...(api?.log || []).map((l) => (l.part === "attendance" && unread[l.sem] !== undefined ? { ...l, n: 0, error: `The portal's attendance looks different (${unread[l.sem]})` } : l)),
+      ...count(r.grades).map(([sem, n]) => ({ part: "results", sem, n })), ...(r.ledger?.semesters || []).map((x) => ({ part: "fees", sem: x.sem, n: 1 })),
+      ...(api?.ledgerError ? [{ part: "fees", sem: ctx.liveSem(), n: 0, error: api.ledgerError }] : [])];
+  }
   function applyParsed(p) {
     const s = S();
     if (s.demo) { const keep = s.study.demo ? null : s.study; const theme = s.theme; ctx.resetState(); Object.assign(ctx.S, { theme }); if (keep) ctx.S.study = keep; }
@@ -243,15 +253,21 @@ export function install(ctx) {
     const pf = Object.fromEntries(Object.entries(p.profile).filter(([, v]) => v !== "" && v !== undefined));
     ["cgpa", "creditsDone", "creditsTotal"].forEach((k) => { if (pf[k] !== undefined) pf[k] = Number(pf[k]) || undefined; });
     St.profile = Object.assign({ name: "Student", id: "", creditsTotal: 140, semester: ctx.currentSemester() }, St.profile || {}, pf, { source: p.source });
-    if (p.routine.length) {
-      const sem = p.sem || ctx.currentSemester(), gone = new Set((St.dropped || []).filter((d) => d.sem === sem).map((d) => d.code));
-      St.routine = p.routine.filter((r) => !gone.has(r.code)); St.routineSem = sem; // courses dropped in EWUdiots stay dropped
-    }
-    // Every semester's classes (course history, faculty per course) and the portal's semester dates (attendance).
-    if (p.history && Object.keys(p.history).length) St.history = { ...(St.history || {}), ...Object.fromEntries(Object.entries(p.history).map(([sem, rows]) => [sem, rows.map(({ id, keep, ...r }) => r)])) };
     if (p.semDates && Object.keys(p.semDates).length) St.semDates = { ...(St.semDates || {}), ...p.semDates };
+    // Every semester's classes go to their own semester. Only the one on screen touches the routine you see, so reading
+    // next semester's schedule never replaces this one; then the calendar decides what to show (semester.ts).
+    const read = { ...p.history, ...(p.routine.length ? { [p.sem || ctx.currentSemester()]: p.routine } : {}) };
+    for (const [sem, rows] of Object.entries(read)) {
+      if (!rows.length) continue;
+      if (sem === St.routineSem) { const gone = ctx.droppedCodes(sem); St.routine = rows.filter((r) => !gone.has(r.code)).map(({ keep, ...r }) => ({ ...r, id: r.id || uid() })); } // courses dropped in EWUdiots stay dropped
+      St.history = { ...St.history, [sem]: rows.map(({ id, keep, ...r }) => r) };
+    }
+    if (!St.routineSem && Object.keys(read).length) { const live = ctx.liveSem(); ctx.putSemester(read[live]?.length ? live : p.sem || Object.keys(read)[0]); }
+    ctx.autoSemester();
     if (p.ledger) St.ledger = { ...p.ledger, at: new Date().toISOString() };
-    if (p.portalAtt) { St.portalAtt = p.portalAtt; importPortalMarks(St); }
+    if (p.portalAtt) St.portalAtt = { at: p.portalAtt.at, sems: mergeAttendance(St.portalAtt?.sems || [], p.portalAtt.sems) };
+    importPortalMarks(St);
+    if (p.semLog?.length) St.semLog = logSync(St.semLog || {}, p.semLog, now);
     if (p.portalOffered) ctx.savePortalOffered(p.portalOffered);
     if (p.curriculum?.length) St.curriculum = p.curriculum;
     if (p.grades.length) {
@@ -269,7 +285,7 @@ export function install(ctx) {
       St.planner.offeredSem = sem; St.planner.courses = St.planner.courses.filter((c) => St.planner.offered[c]); St.planner.pins = {};
     }
     p.faculty.forEach((f) => { St.faculty[f.init] = { ...St.faculty[f.init], ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) }; });
-    if (p.payments.schedule.length) St.payments = { ...p.payments, semester: p.payments.semester || St.routineSem || ctx.currentSemester() };
+    if (p.payments.schedule.length) St.payments = { ...p.payments, semester: p.payments.semester || ctx.liveSem() };
     if (p.degree.length) St.degree = ctx.cleanDegree(p.degree);
     if (Object.keys(p.rules).length) St.rules = { ...St.rules, ...p.rules };
     if (p.recommended.length) St.recommended = p.recommended;
@@ -282,10 +298,10 @@ export function install(ctx) {
     ctx.save();
     ctx.study.award(firstSync ? 30 : 10, "portal synced");
     if (ctx.C.user) {
-      ctx.cloud.contribute({ semester: St.routineSem, rows: p.routine, faculty: p.faculty }).catch(() => {});
+      ctx.cloud.contribute({ semester: p.sem || St.routineSem, rows: p.routine, faculty: p.faculty }).catch(() => {});
       if (p.offered.length) ctx.cloud.contribute({ semester: St.planner.offeredSem, rows: p.offered }).catch(() => {});
       // Keep the student's course-section groups in step with the freshly synced routine.
-      ctx.cloud.syncCourseGroups(St.routine, St.routineSem).catch(() => {});
+      const live = ctx.liveRoutine(); ctx.cloud.syncCourseGroups(live.rows, live.sem).catch(() => {});
     }
   }
 
@@ -313,7 +329,7 @@ export function install(ctx) {
   /* The reading progress: a line from the portal to the phone that fills as parts arrive. Updated in place, so it glides. */
   const stepPct = () => { const v = Object.values(portal.steps); return v.length ? Math.round((100 * v.filter((x) => x === "done" || x === "skipped").length) / v.length) : 0; };
   const stepText = () => { const now = Object.entries(portal.steps).find(([, v]) => v === "reading"); return `<b class="num">${stepPct()}%</b> ${now ? `Reading ${esc(now[0].toLowerCase())}…` : stepPct() === 100 ? "Putting it together…" : "Connecting…"}`; };
-  const stepRows = () => Object.entries(portal.steps).map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : v === "reading" ? '<i class="spin"></i>' : ""}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? "Read" : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("");
+  const stepRows = () => Object.entries(portal.steps).map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : v === "reading" ? '<i class="spin"></i>' : ""}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? esc(portal.notes?.[l] || "Read") : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("");
   function paintSteps() {
     if (ctx.route() !== "sync") return;
     const rows = $("#ps-steps"); if (!rows) return ctx.rerender();
@@ -379,14 +395,25 @@ export function install(ctx) {
           ctx.rerender(); return;
         }
         once = null; portal.error = ""; portal.steps = {}; stepsFor(want).forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
-        const got = await portalRead(P, (label, v) => { portal.steps[label] = v; paintSteps(); }, want);
+        portal.notes = {};
+        // From the student's first semester; finished semesters whose classes are already here aren't read again.
+        const St0 = S(), have = (St0.portalAtt?.sems || []).filter((x) => ctx.semPhase(x.sem) === "past" && !St0.semLog?.[x.sem]?.attendance?.error && x.courses.length && x.courses.every((c) => c.days.length)).map((x) => x.sem);
+        const got = await portalRead(P, (label, v, note) => { portal.steps[label] = v; portal.notes[label] = note || ""; paintSteps(); }, want, { from: semKey(admitSem(portal.id)), have });
         await P.close().catch(() => {});
         Object.assign(portal, { st: null, steps: {} });
         const list = [...apiToParsed(got.api), ...got.pages.map((pg) => ctx.parsePortalText(pg.text, pg.kind))];
         const ex = apiExtras(got.api), merged = mergeResults(list);
         if (ex.ledger) merged.ledger = ex.ledger; // the portal's own balance beats the page read
-        Object.assign(merged, { portalAtt: ex.portalAtt, portalOffered: ex.portalOffered });
+        Object.assign(merged, { portalAtt: ex.portalAtt, portalOffered: ex.portalOffered }); merged.semLog = semEntries(got.api, merged);
         const names = [got.api?.semesters?.length && `class schedule (${got.api.semesters.length} semesters)`, (got.api?.offered?.length || ex.portalOffered) && "offered courses", ex.portalAtt && "attendance", ...got.pages.map((pg) => pg.page)].filter(Boolean);
+        // Nothing new to review: keep the report, and say whether that's because it's all here or because it failed.
+        if (isEmptyResult(merged) && got.api) {
+          const bad = merged.semLog.find((l) => l.error), why = bad?.error || got.api.attendanceError || got.api.error;
+          S().semLog = logSync(S().semLog || {}, merged.semLog, new Date().toISOString()); ctx.save();
+          if (!why && have.length) toast("Already up to date", "success", "Finished semesters are saved here, and the portal has nothing new.");
+          else portal.error = why ? `The portal didn't give your data: ${why}. Try again in a few minutes.` : "Signed in, but the portal has no data for the parts you picked.";
+          ctx.rerender(); return;
+        }
         const r = finishParse(list, `EWU portal (${names.join(", ")})`, "", merged);
         if (r) toast("Read from the EWU portal", "success", "Check everything and press Save.");
         else { portal.error = "Signed in, but no academic pages could be read. Try again, or use a screenshot."; ctx.rerender(); }
@@ -444,5 +471,5 @@ export function install(ctx) {
     } catch (e) { console.warn("Inbox check failed", e); return false; }
     finally { inboxBusy = false; }
   }
-  return { takeExtHandoff, checkInbox, openSync: (m) => { method = m; stage = m === "img" ? "pick" : m === "txt" ? "paste" : m === "portal" ? "portal" : "ext"; ctx.go("#/sync"); } };
+  return { importPortalMarks, takeExtHandoff, checkInbox, openSync: (m) => { method = m; stage = m === "img" ? "pick" : m === "txt" ? "paste" : m === "portal" ? "portal" : "ext"; ctx.go("#/sync"); } };
 }

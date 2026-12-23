@@ -18,7 +18,7 @@ export function register(pages, kit) {
     const ae = store.use(`club:analytics:${c}`, () => api.analytics(c), { ttl: 120e3 });
     const clubs = kit.clubsWith("analytics.view");
     return `${kit.back(`#/club/space?c=${c}`, kit.membership(c)?.short_name || "Club")}
-      <header class="rp-head"><div class="min0"><h1>Club Analytics</h1><p>Track your club's growth, engagement, and performance with detailed insights.</p></div>${R.periodSelect(c, "analytics", t)}</header>
+      <header class="rp-head"><div class="min0"><h1>Analytics</h1></div>${R.periodSelect(c, "analytics", t)}</header>
       <div class="rp-tools">${clubs.length > 1 ? ui.select("c", clubs.map((m) => [m.club_id, m.short_name || m.name]), c, 'id="an-club" aria-label="Club"') : ""}<a class="btn sm outline" href="#/club/reports?c=${c}">${icon("file", "sm")} Reports &amp; export</a></div>
       <nav class="rp-tabs" role="tablist">${TABS.map(([v, l]) => `<a role="tab" href="#/club/analytics?c=${c}&tab=${v}&p=${kit.param("p") || 6}" aria-selected="${v === t}">${l}</a>`).join("")}</nav>
       ${ui.view(ae, (a) => (SECTION[t] || SECTION.overview)(a, c), { n: 4, h: 160 })}`;

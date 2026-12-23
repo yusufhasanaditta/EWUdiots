@@ -344,7 +344,7 @@ export function parsePortalText(input, kind = "") {
 /* Combines the results of several pages (e.g. everything the extension captured).
    Class Schedule and Advising Slip list the same classes, so rows are de-duplicated,
    and when pages from different semesters are present the running semester wins. */
-export function mergeParsed(list, today = new Date()) {
+export function mergeParsed(list, today = new Date(), active = currentSemester(today)) {
   const out = { sem: "", offeredSem: "", profile: {}, rules: {}, payments: { schedule: [], fees: {} }, degree: [], routine: [], offered: [], grades: [], recommended: [], faculty: [] };
   const newest = (sems) => sems.filter(Boolean).sort((a, b) => semesterKey(b) - semesterKey(a))[0] || "";
   const fromSem = (rs, s) => rs.filter((r) => (r.sem || "") === s || (!r.sem && !rs.some((x) => x.sem)));
@@ -358,12 +358,10 @@ export function mergeParsed(list, today = new Date()) {
   const withRoutine = list.filter((r) => r.routine?.length);
   const sems = withRoutine.map((r) => r.sem);
   out.semDates = Object.assign({}, ...list.map((r) => r.semDates || {}));
-  // The running semester: the oldest one whose dates cover today (next semester's dates start at advising, while this
-  // one still runs), else by month, else the newest that has started. Next semester's schedule goes to history.
+  // active: the running semester (the app works it out from the EWU calendar, semester.ts), else the newest that has started.
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const started = (s) => !out.semDates[s]?.start || out.semDates[s].start <= day;
-  const running = sems.filter((s) => started(s) && out.semDates[s] && (!out.semDates[s].end || day <= out.semDates[s].end)).sort((a, b) => semesterKey(a) - semesterKey(b))[0];
-  out.sem = running || (sems.includes(currentSemester(today)) ? currentSemester(today) : newest(sems.filter(started)) || newest(sems));
+  out.sem = sems.includes(active) ? active : newest(sems.filter(started)) || newest(sems);
   out.routine = dedupe(fromSem(withRoutine, out.sem).flatMap((r) => r.routine), slot);
   // Every semester's classes, for course history (faculty, section) and the class-by-class attendance.
   out.history = {};

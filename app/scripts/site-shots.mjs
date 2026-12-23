@@ -32,11 +32,6 @@ try {
   await demo(phone);
   await go("#/home", 1200); await save("phone-home", 780);
   await go("#/map?to=636", 3500); await p.evaluate(() => window.scrollTo(0, 0)); await save("phone-map", 780);
-  await go("#/idcard", 1200); await save("phone-idcard", 780);
-  await go("#/notices", 1500); await save("phone-notices", 780);
-  await go("#/faculty", 2500); await save("phone-faculty", 780);
-  await go("#/grades", 900); await save("phone-cgpa", 780);
-  await demo({ width: 1440, height: 900 });
-  await go("#/map?to=805", 4000); await save("desk-map", 1440);
-  await go("#/routine", 1200); await save("desk-routine", 1440);
+  for (const [page, name] of [["attendance", "phone-attendance"], ["offered", "phone-offered"], ["cards", "phone-cards"]]) { await go("#/" + page, 3000); await save(name, 780); }
+  // The club screens (phone-club-*) come from scripts/club-shots.mjs, with made-up names.
 } finally { await browser.close(); await server.close(); }

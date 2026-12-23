@@ -21,7 +21,7 @@ export const PORTAL_PAGES = [
    department). `pages` are the PORTAL_PAGES kinds read for that part. */
 export const PARTS = [
   { id: "schedule", label: "Class schedule", hint: "Every semester, current and next", pages: [] },
-  { id: "attendance", label: "Attendance", hint: "Class by class", pages: [] },
+  { id: "attendance", label: "Attendance", hint: "Every semester, class by class", pages: [] },
   { id: "fees", label: "Fees", hint: "Ledger, due and installments", pages: ["installment", "ledger"] },
   { id: "academic", label: "Grades & degree", hint: "CGPA, degree review, curriculum, profile", pages: ["profile", "grades", "degree", "rules", "curriculum"] },
   { id: "offered", label: "Offered courses", hint: "Every department, live seats (slowest)", pages: [] }
@@ -42,70 +42,110 @@ export const MENU_JS = `(() => JSON.stringify([...document.querySelectorAll("a[h
 }).filter((x) => x && x[0] && x[1] !== "/" && !/logout|signout|log-off/i.test(x[1]))))()`;
 
 /* The portal's JSON, read with the student's own session. Only these fields leave the page: course, section, time,
-   room, faculty initial and name, credits, grade, seats. Newest semester first; stops 3 empty semesters after the
-   student's first one. Answers through window.__ewud (the bridge waits for it). */
-export const apiJs = (want = ALL_PARTS) => `(() => { window.__ewud = null; (async () => {
-  const want = ${JSON.stringify(want.filter((x) => ALL_PARTS.includes(x)))};
-  const get = async (u) => { const r = await fetch(u, { credentials: "include", headers: { Accept: "application/json" } }); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); };
+   room, faculty initial and name, credits, grade, seats, attendance and ledger amounts.
+   The portal's pages each have a semester dropdown, and nothing here trusts what it opens on: the script asks for every
+   semester from the student's first one (from: a semKey, 0 when unknown) and writes down what each gave in out.log
+   ([{ part, sem, n, error? }]). A failed request is tried three times. have: finished semesters whose class-by-class
+   attendance is already on the phone, so it isn't read again. Answers through window.__ewud (the bridge waits). */
+export const apiJs = (want = ALL_PARTS, { from = 0, have = [] } = {}) => `(() => { window.__ewud = null; (async () => {
+  const want = ${JSON.stringify(want.filter((x) => ALL_PARTS.includes(x)))}, from = ${Number(from) || 0}, have = ${JSON.stringify(have.filter((x) => /^(Spring|Summer|Fall)-\d{4}$/.test(x)))};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const get = async (u, tries) => {
+    for (let i = 1; ; i++) {
+      let r = null;
+      try { r = await fetch(u, { credentials: "include", headers: { Accept: "application/json" } }); if (r.ok) return await r.json(); } catch (e) { r = null; }
+      if (r && (r.status === 401 || r.status === 403 || r.status === 404)) throw new Error(r.status === 404 ? "Not on the portal" : "The portal signed you out");
+      if (i >= (tries || 3)) throw new Error(r && !r.ok ? "Portal error " + r.status : "No answer from the portal");
+      await wait(500 * i);
+    }
+  };
+  // { IsSuccess, Result } or the value itself; a refusal throws the portal's own message.
+  const open = (r) => { if (r && typeof r === "object" && !Array.isArray(r)) { if (r.IsSuccess === false || r.isSuccess === false) throw new Error(String(r.Message || r.message || "The portal refused").slice(0, 120)); for (const k of ["Result", "result", "Data", "data"]) if (k in r) return r[k]; } return r; };
+  const list = (r) => { const v = open(r); return Array.isArray(v) ? v.filter(Boolean) : []; };
+  const pool = async (items, n, fn) => { const q = items.slice(); await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) await fn(q.shift()); })); };
   const keep = (c) => c && c.CourseCode && !/^yes$/i.test(String(c.DropStatus || "")) && !/^yes$/i.test(String(c.WithDrawStatus || "")) && c.isSemesterDrop !== true;
   const pick = (c) => ({ code: String(c.CourseCode || ""), name: String(c.CourseName || c.CourseTitle || ""), sec: c.SectionName == null ? "" : String(c.SectionName),
     slot: String(c.TimeSlotName || ""), room: String(c.RoomName || c.RoomCode || ""), ini: String(c.ShortName || c.FacultyShortName || ""), fac: String(c.FacultyName || ""),
     cr: c.CreditHour || c.Credit || "", grade: String(c.Grade || c.GradeLetter || c.LetterGrade || ""), taken: c.SeatTaken, cap: c.SeatCapacity });
   // Attendance and ledger rows: plain values only, never a field about the person (name, phone, NID, address…).
+  // A count such as StudentPresentTotal stays, because it is a number.
   const DENY = /student|name_?bn|father|mother|guardian|phone|mobile|email|address|nid|national|birth|blood|religion|password|token|photo|image/i;
+  const drop = (k, v) => DENY.test(k) && !(typeof v === "number" && /present|absent|attend|percent/i.test(k));
   const clean = (v, d) => { d = d || 0; if (v == null || typeof v !== "object") return v; if (d > 4) return null;
     if (Array.isArray(v)) return v.slice(0, 400).map((x) => clean(x, d + 1));
-    const o = {}; for (const k of Object.keys(v)) if (!DENY.test(k)) o[k] = clean(v[k], d + 1); return o; };
-  const out = { semesters: [], offered: [], offeredSem: "" };
+    const o = {}; for (const k of Object.keys(v)) if (!drop(k, v[k])) o[k] = clean(v[k], d + 1); return o; };
+  // A semester from any of the portal's lists: its id, its name ("Fall 2026") and its place in time.
+  const RE = /(spring|summer|fall)\\D*(\\d{4})|(\\d{4})\\D*(spring|summer|fall)/i;
+  const T = ["spring", "summer", "fall"];
+  const semOf = (s) => { if (!s || typeof s !== "object") return null; const id = s.SemesterId || s.Id || s.id || s.semesterId || s.Value; if (!id) return null;
+    const label = [s.SemesterName, s.Name, s.name, s.Text].concat(Object.values(s)).find((v) => typeof v === "string" && RE.test(v)) || "", m = label.match(RE);
+    const t = m ? (m[1] || m[4]).toLowerCase() : "", y = m ? m[2] || m[3] : "";
+    return { id: String(id), name: m ? t[0].toUpperCase() + t.slice(1) + "-" + y : "", key: m ? +y * 3 + T.indexOf(t) : 0, start: String(s.StartingDate || ""), end: String(s.EndingDate || "") }; };
+  const out = window.__ewudp = { semesters: [], offered: [], offeredSem: "", log: [] }; // __ewudp: what's read so far, kept if time runs out
+  const note = (part, sem, n, e) => out.log.push(Object.assign({ part, sem, n }, e ? { error: String(e.message || e).slice(0, 140) } : {}));
   let sems = [];
-  try { sems = await get("/api/utility/GetSemesterForDropDown"); } catch (e) { out.error = String(e.message || e); }
-  sems = (Array.isArray(sems) ? sems : []).filter((s) => s && s.SemesterId).sort((a, b) => String(b.StartingDate || "").localeCompare(String(a.StartingDate || "")));
-  let found = 0, misses = 0;
-  for (const s of want.includes("schedule") ? sems.slice(0, 30) : []) {
-    let list = [];
-    try { list = await get("/api/Advising/GetSemesterStudentWiseAdvisingCourseListStudent/" + s.SemesterId); } catch (e) { list = []; }
-    list = Array.isArray(list) ? list.filter(keep) : [];
-    if (list.length) { found++; misses = 0; out.semesters.push({ name: String(s.SemesterName || ""), start: String(s.StartingDate || ""), end: String(s.EndingDate || ""), rows: list.map(pick) }); }
-    else if (found && ++misses >= 3) break;
+  try { sems = list(await get("/api/utility/GetSemesterForDropDown")).map(semOf).filter(Boolean); } catch (e) { out.error = String(e.message || e); }
+  sems.sort((a, b) => b.key - a.key || b.start.localeCompare(a.start));
+  const mine = from ? sems.filter((s) => s.key >= from) : sems.slice(0, 30);
+  const secs = {}; // semester id → its sections, for attendance
+  const schedule = async (s) => {
+    try {
+      const rows = list(await get("/api/Advising/GetSemesterStudentWiseAdvisingCourseListStudent/" + encodeURIComponent(s.id))).filter(keep);
+      note("schedule", s.name, rows.length);
+      if (rows.length) { out.semesters.push({ name: s.name, key: s.key, start: s.start, end: s.end, rows: rows.map(pick) }); secs[s.id] = rows; }
+      return rows.length;
+    } catch (e) { note("schedule", s.name, 0, e); return -1; }
+  };
+  if (want.includes("schedule")) {
+    if (from) await pool(mine, 3, schedule);
+    else { let found = 0, misses = 0; for (const s of mine) { const n = await schedule(s); if (n > 0) { found++; misses = 0; } else if (!n && found && ++misses >= 4) break; } }
+    out.semesters.sort((a, b) => b.key - a.key);
+    // Semesters before the first one with classes are only the dropdown's history, not a gap worth showing.
+    const first = Math.min(...out.semesters.map((s) => s.key)), keyOf = (n) => (sems.find((s) => s.name === n) || {}).key || 0;
+    if (!from && out.semesters.length) out.log = out.log.filter((l) => l.error || keyOf(l.sem) >= first);
   }
   if (want.includes("offered")) try {
-    const all = await get("/api/Advising/GetAllRoutine");
-    if (Array.isArray(all)) { out.offered = all.filter(keep).map(pick); out.offeredSem = String((all.find((c) => c && c.SemesterName) || {}).SemesterName || ""); }
+    const all = list(await get("/api/Advising/GetAllRoutine"));
+    out.offered = all.filter(keep).map(pick); out.offeredSem = String((all.find((c) => c && c.SemesterName) || {}).SemesterName || "");
   } catch (e) { out.offeredError = String(e.message || e); }
   // Offered Courses page: every department's sections of the newest semester, with live seats.
   if (want.includes("offered")) try {
-    const target = sems[0], depts = await get("/api/utility/GetAllAcademicDepartments");
-    const ids = (Array.isArray(depts) ? depts : []).map((d) => d && (d.DepartmentId != null ? d.DepartmentId : d.AcademicDepartmentId != null ? d.AcademicDepartmentId : d.Id)).filter((v) => v != null);
-    const rows = [];
-    for (let i = 0; target && i < ids.length; i += 4) {
-      const part = await Promise.all(ids.slice(i, i + 4).map((id) => get("/api/utility/GetAllOfferedCoursesBySemAndDept?deptid=" + encodeURIComponent(id) + "&semesterid=" + encodeURIComponent(target.SemesterId)).catch(() => [])));
-      part.forEach((l) => { if (Array.isArray(l)) rows.push(...l.filter(keep).map(pick)); });
-    }
-    if (rows.length) { out.offeredAll = rows; out.offeredAllSem = String(target.SemesterName || ""); }
+    const target = sems[0], depts = list(await get("/api/utility/GetAllAcademicDepartments"));
+    const ids = depts.map((d) => (d.DepartmentId != null ? d.DepartmentId : d.AcademicDepartmentId != null ? d.AcademicDepartmentId : d.Id)).filter((v) => v != null), rows = [];
+    if (target) await pool(ids, 4, async (id) => { try { rows.push(...list(await get("/api/utility/GetAllOfferedCoursesBySemAndDept?deptid=" + encodeURIComponent(id) + "&semesterid=" + encodeURIComponent(target.id), 2)).filter(keep).map(pick)); } catch (e) { out.offeredAllError = String(e.message || e); } });
+    if (rows.length) { out.offeredAll = rows; out.offeredAllSem = target.name; }
   } catch (e) { out.offeredAllError = String(e.message || e); }
-  // Attendance History: every course of the newest semesters, class by class for the two newest.
-  const ok = (r) => (r && r.IsSuccess && r.Result ? r.Result : null);
-  const term = (s) => { const m = String((s && (s.SemesterName || s.Name)) || "").match(/(spring|summer|fall)\\D*(\\d{4})/i); return m ? +m[2] * 3 + ["spring", "summer", "fall"].indexOf(m[1].toLowerCase()) : 0; };
-  if (want.includes("attendance")) try {
-    const list = ok(await get("/api/StudentClassAttendance/GetSemestersForStudent")) || [];
+  // Attendance History: the page's own semester list, plus every semester with classes it leaves out.
+  if (want.includes("attendance")) {
+    const A = "/api/StudentClassAttendance/"; let own = [];
+    try { own = list(await get(A + "GetSemestersForStudent")).map(semOf).filter(Boolean); } catch (e) { out.attendanceError = String(e.message || e); }
+    own.forEach((s) => { const same = sems.find((x) => x.id === s.id); if (!s.name && same) Object.assign(s, { name: same.name, key: same.key }); });
+    const extra = (out.semesters.length ? sems.filter((s) => secs[s.id]) : from ? mine : own.length ? [] : mine.slice(0, 6)).filter((s) => !own.some((x) => x.id === s.id || (x.name && x.name === s.name)));
     out.attendance = [];
-    for (const s of (Array.isArray(list) ? list.slice() : []).sort((a, b) => term(b) - term(a) || (Number(b && b.SemesterId) || 0) - (Number(a && a.SemesterId) || 0)).slice(0, 4)) {
-      const id = s && (s.SemesterId || s.Id); if (!id) continue;
-      const cs = ok(await get("/api/StudentClassAttendance/GetCoursesForStudentSemester?semesterId=" + encodeURIComponent(id)).catch(() => null)) || [];
-      if (!Array.isArray(cs) || !cs.length) continue;
-      const courses = [];
-      for (const c of cs) {
-        let matrix = null;
-        if (out.attendance.length < 2 && c && c.SectionId) matrix = ok(await get("/api/StudentClassAttendance/GetStudentCourseAttendanceMatrix?sectionId=" + encodeURIComponent(c.SectionId) + "&semesterId=" + encodeURIComponent(c.SemesterId || id)).catch(() => null));
-        courses.push(Object.assign(clean(c), { matrix: clean(matrix) }));
-      }
-      out.attendance.push({ name: String(s.SemesterName || s.Name || ""), courses });
-    }
-  } catch (e) { out.attendanceError = String(e.message || e); }
-  // My Accounts Ledger: every voucher, and the portal's own closing balance and current due.
+    await pool(own.concat(extra).sort((a, b) => b.key - a.key), 2, async (s) => {
+      if (have.includes(s.name)) return;
+      const listed = own.includes(s);
+      try {
+        let cs = list(await get(A + "GetCoursesForStudentSemester?semesterId=" + encodeURIComponent(s.id)));
+        // No course list, but the class schedule knows the sections: ask for each section's own record.
+        const byHand = !cs.length && secs[s.id]; if (byHand) cs = [...new Map(secs[s.id].filter((c) => c.SectionId).map((c) => [c.SectionId, { SectionId: c.SectionId, CourseCode: c.CourseCode, CourseName: c.CourseName, SectionName: c.SectionName }])).values()];
+        const courses = []; let bad = null;
+        await pool(cs, 3, async (c) => {
+          const sec = c.SectionId || c.sectionId || c.SectionID; let matrix = null;
+          if (sec) try { matrix = open(await get(A + "GetStudentCourseAttendanceMatrix?sectionId=" + encodeURIComponent(sec) + "&semesterId=" + encodeURIComponent(c.SemesterId || s.id), byHand ? 1 : 3)); } catch (e) { if (!byHand) bad = e; }
+          const days = matrix && Array.isArray(matrix.Dates) ? matrix.Dates.length : 0;
+          if (!byHand || days) courses.push(Object.assign(clean(c), { matrix: clean(matrix) }));
+        });
+        if (courses.length) out.attendance.push({ name: s.name, key: s.key, courses });
+        if (courses.length || listed) note("attendance", s.name, courses.length, bad && "Some classes couldn't be read: " + (bad.message || bad));
+      } catch (e) { if (listed || secs[s.id]) note("attendance", s.name, 0, e); }
+    });
+    out.attendance.sort((a, b) => b.key - a.key);
+  }
+  // My Accounts Ledger: every voucher of every semester, and the portal's own closing balance and current due.
   if (want.includes("fees")) try {
-    const L = await get("/api/StudentLedger/GetStudentLedgerByStudentId"), B = await get("/api/StudentLedger/GetStudentClosingBalance").catch(() => null);
-    out.ledger = { rows: clean(Array.isArray(L) ? L : ok(L) || []), balance: clean(B) };
+    const L = list(await get("/api/StudentLedger/GetStudentLedgerByStudentId")), B = await get("/api/StudentLedger/GetStudentClosingBalance").then(open).catch(() => null);
+    out.ledger = { rows: clean(L), balance: clean(B) };
   } catch (e) { out.ledgerError = String(e.message || e); }
   window.__ewud = JSON.stringify(out);
 })().catch((e) => { window.__ewud = JSON.stringify({ error: String(e) }); }); return "started"; })()`;
@@ -146,9 +186,9 @@ async function readOne(bridge, p, menu) {
 }
 
 /* Read everything. onStep(label, state) with state "reading" | "done" | "skipped".
-   want: the PARTS ids to read (all by default).
-   → { api: { semesters, offered, offeredSem, offeredAll, offeredAllSem, attendance, ledger } | null, pages: [{ kind, page, text }] } */
-export async function readAll(bridge, onStep = () => {}, want = ALL_PARTS) {
+   and a short note ("6 semesters"). want: the PARTS ids to read (all by default); opts: see apiJs.
+   → { api: { semesters, offered, offeredSem, offeredAll, offeredAllSem, attendance, ledger, log } | null, pages: [{ kind, page, text }] } */
+export async function readAll(bridge, onStep = () => {}, want = ALL_PARTS, opts = {}) {
   const out = { api: null, pages: [] };
   let menu = [];
   try { menu = JSON.parse((await bridge.exec({ script: MENU_JS })).result || "[]"); } catch { menu = []; }
@@ -156,19 +196,20 @@ export async function readAll(bridge, onStep = () => {}, want = ALL_PARTS) {
   const steps = Object.keys(API_STEP).filter((k) => want.includes(k));
   steps.forEach((k) => onStep(API_STEP[k], "reading"));
   try {
-    const r = await bridge.exec({ script: apiJs(want), waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || ''", timeout: 180000 });
+    const r = await bridge.exec({ script: apiJs(want, opts), waitJs: "window.__ewud ? 'yes' : 'no'", result: "window.__ewud || JSON.stringify(window.__ewudp || null)", timeout: 240000 });
     out.api = JSON.parse(r.result || "null");
   } catch { out.api = null; }
+  const said = (part) => { const L = (out.api?.log || []).filter((l) => l.part === part), ok = L.filter((l) => l.n && !l.error).length, bad = L.filter((l) => l.error).length; return [ok && `${ok} semester${ok === 1 ? "" : "s"}`, bad && `${bad} failed`].filter(Boolean).join(", "); };
   if (want.includes("schedule")) {
     if (!out.api?.semesters?.length) {
       // Fallback: the Class Schedule page with whatever semester it opens on.
       const d = await readOne(bridge, SCHEDULE_PAGE, menu).catch(() => null);
       if (d) out.pages.push({ kind: "schedule", page: d.page || "Class Schedule", text: d.text });
       onStep(API_STEP.schedule, d ? "done" : "skipped");
-    } else onStep(API_STEP.schedule, "done");
+    } else onStep(API_STEP.schedule, "done", said("schedule"));
   }
   if (want.includes("offered")) onStep(API_STEP.offered, out.api?.offered?.length || out.api?.offeredAll?.length ? "done" : "skipped");
-  if (want.includes("attendance")) onStep(API_STEP.attendance, out.api?.attendance?.length ? "done" : "skipped");
+  if (want.includes("attendance")) onStep(API_STEP.attendance, out.api?.attendance?.length ? "done" : "skipped", said("attendance"));
   if (want.includes("fees")) onStep(API_STEP.fees, out.api?.ledger?.rows?.length ? "done" : "skipped");
 
   // The ledger page only when the portal's JSON gave no ledger.

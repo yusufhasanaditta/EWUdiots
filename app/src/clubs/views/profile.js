@@ -22,7 +22,6 @@ export function register(pages, kit) {
 
   // Sections the president hid from visitors (Manage → Settings). Members and the EWUdiots team always see everything.
   const hidden = (club, key) => club.public_sections?.[key] === false && !kit.membership(club.id) && !kit.isPlatform();
-  const PILLARS = [["cap", "green", "Workshops", "Skills through workshops"], ["trophy", "orange", "Competitions", "Contests and hackathons"], ["briefcase", "blue", "Projects", "Hands-on projects"], ["users", "purple", "Networking", "Peers and industry"]];
 
   function render(club) {
     const counts = store.use("clubs:counts", api.counts, { ttl: 60e3 }).value?.[club.id] || { members: 0, followers: 0 };
@@ -31,18 +30,16 @@ export function register(pages, kit) {
     const req = kit.me() ? (store.use("me:requests", api.myRequests).value || []).find((r) => r.club_id === club.id && r.status === "pending") : null;
     const memberForm = (store.use("forms:open", api.openForms).value || []).find((f) => f.club_id === club.id && f.kind === "membership");
     const execs = live ? store.use(`club:committee:${club.id}`, () => api.committee(club.id)).value || [] : [];
-    const years = club.founded_year ? Math.max(1, new Date().getFullYear() - club.founded_year) : null;
     const t = tab(), href = (v) => `#/club/c?slug=${encodeURIComponent(club.slug)}&tab=${v}`;
-    const tags = [CATEGORIES[club.category] || "Club", ...(club.wings || []).slice(0, 2)];
-    const stats = [["users", counts.members, "Members"], ["crown", execs.length, "Executives"], years ? ["calendar", years, years === 1 ? "Year" : "Years"] : ["bell", counts.followers, "Followers"]];
-    return `<section class="cx-hero" style="--cc:${esc(club.color)}">${club.cover_url ? `<img class="cx-cover" src="${esc(club.cover_url)}" alt="" referrerpolicy="no-referrer">` : ""}<span class="cx-shade"></span>
-        <button class="cx-share" id="cp-share" type="button" aria-label="Share this club">${icon("share", "sm")}</button>
-        <div class="cx-id">${ui.logo(club, "xl")}<div class="min0"><h1>${esc(club.name)}${ui.verified(club)}</h1>${club.tagline ? `<p>${esc(club.tagline)}</p>` : ""}
-          <div class="cx-tags">${tags.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div></div></section>
-      <section class="cx-panel">${live ? `<div class="cx-stats">${stats.map(([ic, v, l]) => `<div>${icon(ic)}<b>${v}</b><span>${l}</span></div>`).join("")}</div>
-          <div class="cx-cta">${actions(club, m, follows.includes(club.id), req, memberForm)}</div>` : unclaimed(club)}
-        <nav class="cx-tabs" role="tablist">${TABS.filter(([v]) => v === "about" || !hidden(club, v)).map(([v, l]) => `<a role="tab" href="${href(v)}" aria-selected="${t === v}">${l}</a>`).join("")}</nav>
-        <div class="cp-body fx-rise">${hidden(club, t) && t !== "about" ? ui.emptyBox("lock", "Members only", "The club shows this to its members.") : body(club, t)}</div></section>`;
+    const facts = live ? [[counts.members, counts.members === 1 ? "member" : "members"], [counts.followers, counts.followers === 1 ? "follower" : "followers"], club.founded_year ? [club.founded_year, "founded"] : [execs.length, "in the committee"]] : [];
+    return `<section class="ck-top" style="--cc:${esc(club.color)}"><div class="ck-hero">${ui.cover(club)}
+          <button class="ck-share" id="cp-share" type="button" aria-label="Share this club">${icon("share")}</button></div>
+        <div class="ck-id">${ui.logo(club, "xl")}<h1>${esc(club.name)}${ui.verified(club)}</h1>
+          ${club.tagline ? `<p class="ck-tag">${esc(club.tagline)}</p>` : ""}
+          <p class="ck-meta"><span>${esc(CATEGORIES[club.category] || "Club")}</span>${facts.map(([v, l]) => `<span><b class="num">${v}</b> ${l}</span>`).join("")}${club.recruiting && live ? ui.st(["Recruiting now", "green"]) : ""}</p>
+          ${live ? `<div class="ck-cta">${actions(club, m, follows.includes(club.id), req, memberForm)}</div>` : unclaimed(club)}</div></section>
+      <nav class="cx-tabs ck-tabs" role="tablist" aria-label="Club sections">${TABS.filter(([v]) => v === "about" || !hidden(club, v)).map(([v, l]) => `<a role="tab" href="${href(v)}" aria-selected="${t === v}">${l}</a>`).join("")}</nav>
+      <div class="cp-body fx-rise">${hidden(club, t) && t !== "about" ? ui.emptyBox("lock", "Members only", "The club shows this to its members.") : body(club, t)}</div>`;
   }
 
   function actions(club, m, following, req, memberForm) {
@@ -56,7 +53,7 @@ export function register(pages, kit) {
     else if (club.join_mode === "open") out.push(`<button class="btn primary" id="cp-join">${icon("plus")} Join</button>`);
     else if (club.join_mode === "apply") out.push(`<button class="btn primary" id="cp-join">${icon("userpen")} Ask to join</button>`);
     else out.push(`<span class="pill">${icon("lock", "sm")} ${JOIN_MODES.invite}</span>`);
-    out.push(`<button class="btn ${following ? "neutral" : "outline"}" id="cp-follow" aria-pressed="${following}">${icon("bell")} ${following ? "Following" : "Follow"}</button>`);
+    out.push(`<button type="button" class="btn neutral" data-follow="${esc(club.id)}" aria-pressed="${following}">${icon("bell", following ? "solid" : "")} ${following ? "Following" : "Follow"}</button>`);
     return out.join("");
   }
 
@@ -77,7 +74,7 @@ export function register(pages, kit) {
       return ui.view(ee, (rows) => {
         const now = Date.now(), up = rows.filter((e) => new Date(e.ends_at || e.starts_at) >= now).reverse(), past = rows.filter((e) => new Date(e.ends_at || e.starts_at) < now);
         if (!rows.length) return ui.emptyBox("calendar", "No events yet", "");
-        return `${up.length ? `<div class="cp-sh"><h2>Upcoming Events</h2></div>${evFeature(up[0])}<div class="cx-evlist">${up.slice(1).map(evRow).join("")}</div>` : ""}${past.length ? `<div class="cp-sh mt"><h2>Past Events</h2></div>${pastGrid(past.slice(0, 12))}` : ""}`;
+        return `${up.length ? `<div class="cp-sh"><h2>Upcoming</h2></div>${evCards(up, club)}` : ""}${past.length ? `<div class="cp-sh mt"><h2>Past events</h2></div>${evCards(past.slice(0, 12), club)}` : ""}`;
       });
     }
     if (t === "committee") {
@@ -136,9 +133,9 @@ export function register(pages, kit) {
     const link = (v) => `<a class="cp-more" href="#/club/c?slug=${encodeURIComponent(club.slug)}&tab=${v}">See all ${icon("chevR", "sm")}</a>`;
     return `<section class="cp-sec"><div class="cp-sh"><h2>About us</h2></div><p class="cp-about">${club.about ? ui.rich(club.about) : `<span class="muted">The club hasn't written an introduction yet.</span>`}</p>
         ${club.mission ? `<p class="cp-mission">${icon("target", "sm")} ${ui.rich(club.mission)}</p>` : ""}
-        <div class="cp-pillars">${PILLARS.map(([ic, tone, h, d]) => `<div class="cp-pillar"><span class="itile sm ${tone}">${icon(ic)}</span><b>${h}</b><span>${d}</span></div>`).join("")}</div></section>
+        </section>
       ${club.wings?.length ? `<section class="cp-sec"><div class="cp-sh"><h2>Our focus areas</h2></div><div class="cp-focus">${club.wings.map((w) => `<span class="cp-chip">${icon("layers", "sm")}${esc(w)}</span>`).join("")}</div></section>` : ""}
-      ${up.length && !hidden(club, "events") ? `<section class="cp-sec"><div class="cp-sh"><h2>Upcoming events</h2>${link("events")}</div>${evFeature(up[0])}<div class="cx-evlist">${up.slice(1).map(evRow).join("")}</div></section>` : ""}
+      ${up.length && !hidden(club, "events") ? `<section class="cp-sec"><div class="cp-sh"><h2>Upcoming events</h2>${link("events")}</div>${evCards(up, club)}</section>` : ""}
       ${execs.length ? `<section class="cp-sec"><div class="cp-sh"><h2>Executive committee</h2>${link("committee")}</div><div class="cx-team">${execs.slice(0, 6).map((p, i) => execCard(p, i)).join("")}</div></section>` : ""}
       ${sp.length ? `<section class="cp-sec"><div class="cp-sh"><h2>Sponsors &amp; partners</h2></div><div class="cp-focus">${sp.filter((x) => x.sponsors).map((x) => `<span class="cp-chip sp">${x.sponsors.logo_url ? `<img src="${esc(x.sponsors.logo_url)}" alt="" loading="lazy">` : icon("briefcase", "sm")}${esc(x.sponsors.name)}</span>`).join("")}</div></section>` : ""}
       ${moderators(club)}${details(club)}`;
@@ -159,14 +156,8 @@ export function register(pages, kit) {
         ${kit.membership(club.id) || kit.isPlatform() ? `<a class="btn primary block" href="#/club/member?c=${club.id}&u=${p.user_id}">${icon("trophy", "sm")} Profile, badges and achievements</a>` : `<p class="xs">Join the club to see members' full profiles and achievements.</p>`}</div>`);
   }
 
-  /* Concept-board event pieces: a big photo card, rows with a date box, thumbnail and arrow, and a past-events grid. */
-  const dbox = (d) => `<span class="cx-dbox"><b>${ui.when(d, { day: "2-digit" })}</b>${ui.when(d, { month: "short" })}</span>`;
-  const evFeature = (e) => `<a class="cx-feat" href="#/club/event?id=${e.id}">${e.cover_url || e.image ? `<img src="${esc(e.cover_url || e.image)}" alt="" loading="lazy">` : ""}<span class="cx-feat-shade"></span>
-      ${dbox(e.starts_at)}<span class="cx-feat-b"><b>${esc(e.title)}</b><span>${icon("clock", "sm")} ${ui.time(e.starts_at)}${e.ends_at ? ` – ${ui.time(e.ends_at)}` : ""}</span>${e.venue ? `<span>${icon("pin", "sm")} ${esc(e.venue)}</span>` : ""}</span>
-      <span class="cx-go">${icon("arrow", "sm")}</span></a>`;
-  const evRow = (e) => `<a class="cx-ev" href="#/club/event?id=${e.id}">${dbox(e.starts_at)}${e.cover_url || e.image ? `<img src="${esc(e.cover_url || e.image)}" alt="" loading="lazy">` : ""}
-      <span class="cx-ev-b"><b>${esc(e.title)}</b><span>${icon("clock", "sm")} ${ui.time(e.starts_at)}</span>${e.venue ? `<span>${icon("pin", "sm")} ${esc(e.venue)}</span>` : ""}</span><span class="cx-go soft">${icon("arrow", "sm")}</span></a>`;
-  const pastGrid = (list) => `<div class="cx-past">${list.map((e) => `<a href="#/club/event?id=${e.id}"><span class="ph">${e.cover_url || e.image ? `<img src="${esc(e.cover_url || e.image)}" alt="" loading="lazy">` : icon("calendar")}</span><b>${esc(e.title)}</b><span>${ui.dateShort(e.starts_at)}</span></a>`).join("")}</div>`;
+  /* Event cards here never repeat a lookup: the club is the one on screen. */
+  const evCards = (list, club) => `<div class="ck-grid ev">${list.map((e) => ui.eventCard({ ...e, clubs: club })).join("")}</div>`;
   const RES_LINKS = [["file", "orange", "Presentation Slides", "Workshop materials, tech talks, and more"], ["book", "blue", "Study Resources", "Notes, cheat sheets, and useful links"], ["github", "green", "Project Repository", "Projects by club members"], ["shield", "red", "Club Guidelines", "Club rules, membership policy and more"]];
   const resources = (club) => {
     const m = kit.membership(club.id) || kit.isPlatform();
@@ -179,11 +170,6 @@ export function register(pages, kit) {
   pages["club/c"].mount = (el) => {
     const club = store.peek(`club:${slug()}`); if (!club) return kit.bindRetry(el);
     posts.bind(el); kit.bindRetry(el);
-    kit.$("#cp-follow", el)?.addEventListener("click", async (e) => {
-      if (!kit.me()) return kit.go("#/login?from=profile");
-      const on = e.currentTarget.getAttribute("aria-pressed") === "true";
-      try { await (on ? api.unfollow(club.id) : api.follow(club.id)); store.invalidate("me:follows", "clubs:counts", "feed:"); kit.toast(on ? "Unfollowed" : "Following", "success", on ? "" : "Their posts appear in your feed."); } catch (err) { kit.toast(err.message, "error"); }
-    });
     kit.$("#cp-join", el)?.addEventListener("click", () => join(club));
     kit.$("#cp-cancel", el)?.addEventListener("click", async (e) => { try { await api.cancelRequest(e.currentTarget.dataset.req); store.invalidate("me:requests"); } catch (err) { kit.toast(err.message, "error"); } });
     kit.$("#cp-claim", el)?.addEventListener("click", () => claim(club));

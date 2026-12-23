@@ -13,7 +13,7 @@ export async function boot({ dark, onBack }) {
   if (!isNative) return;
   try {
     await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
-    if (platform === "android") await StatusBar.setBackgroundColor({ color: dark ? "#0E0C1D" : "#F6F5FB" });
+    if (platform === "android") await StatusBar.setBackgroundColor({ color: dark ? "#0c0b11" : "#f4f4f6" });
   } catch { /* status bar unavailable */ }
   SplashScreen.hide().catch(() => {});
   // Close a dialog or return to the dashboard first; exit only from the dashboard.

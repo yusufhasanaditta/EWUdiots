@@ -34,27 +34,24 @@ export function createPosts(kit) {
         <button class="cl-react ${re.mine ? "on" : ""}" data-react="${p.id}" aria-pressed="${!!re.mine}" ${kit.me() ? "" : "disabled"}>${icon("heart", "sm")} <span>${re.n || ""}</span><span class="sr-only">likes</span></button>
         <a class="cl-react" href="#/club/post?id=${p.id}">${icon("notes", "sm")} <span>${c[p.id] || ""}</span><span class="sr-only">comments</span></a>
         <button class="cl-react" data-share="${p.id}" aria-label="Share">${icon("share", "sm")}</button>
-        ${p.event_id ? `<a class="btn sm outline push" href="#/club/event?id=${p.event_id}">Register Now</a>` : p.kind === "recruitment" || p.link?.startsWith("#/club/form") ? `<a class="btn sm outline push" href="${esc(p.link || `#/club/post?id=${p.id}`)}">View Details</a>` : `<a class="cl-react push" href="#/club/post?id=${p.id}" aria-label="Open">${icon("bookmark", "sm")}</a>`}</footer></article>`;
+        ${p.event_id ? `<a class="btn sm outline push" href="#/club/event?id=${p.event_id}">See the event</a>` : p.kind === "recruitment" || p.link?.startsWith("#/club/form") ? `<a class="btn sm outline push" href="${esc(p.link || `#/club/post?id=${p.id}`)}">Details</a>` : `<a class="cl-react push" href="#/club/post?id=${p.id}" aria-label="Open">${icon("bookmark", "sm")}</a>`}</footer></article>`;
   }
 
-  /* Announcement rows (the board's list): picture or poster, kind tag, title, club, date, place or a snippet. */
   const SAVED = "ewud:saved-posts";
   const saved = () => { try { return JSON.parse(localStorage.getItem(SAVED) || "[]"); } catch { return []; } };
   const toggleSave = (id) => { const l = saved(), on = l.includes(id); try { localStorage.setItem(SAVED, JSON.stringify(on ? l.filter((x) => x !== id) : [id, ...l].slice(0, 200))); } catch { /* private mode */ } kit.toast(on ? "Removed from saved" : "Saved", "success"); return !on; };
   const tagOf = (p) => { if (p.pinned) return ["Alert", "red", "alert"]; const [ic, l, t] = KIND[p.kind] || KIND.news; return [["news", "announcement"].includes(p.kind) ? "General" : l, t, ic]; };
-  const poster = (p, big = false) => { const [, tone, ic] = tagOf(p); return `<span class="an-poster t-${tone}${big ? " big" : ""}">${icon(ic)}<b>${esc(p.title.split(/\s+/).slice(0, big ? 8 : 4).join(" "))}</b></span>`; };
+  /** One post in the feed: who posted, the words, then the picture if there is one. */
   function row(p) {
-    const [tag, tone] = tagOf(p), ev = p.events, img = p.images?.[0];
-    return `<article class="an-card" data-post="${p.id}"><a class="an-thumb" href="#/club/post?id=${p.id}" tabindex="-1" aria-hidden="true">${poster(p)}${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</a>
-      <div class="an-body min0"><div class="row nowrap" style="gap:6px"><span class="an-tag t-${tone}">${tag}</span><button class="an-more push" data-amore="${p.id}" aria-label="More options">${icon("more")}</button></div>
-        <a class="an-title clamp2" href="#/club/post?id=${p.id}">${esc(p.title)}</a>
-        ${p.clubs ? `<span class="an-club">${ui.logo(p.clubs, "xs")}<span class="ellipsis">${esc(p.clubs.name)}</span></span>` : ""}
-        <span class="an-meta">${icon("calendar", "sm")} ${ev?.starts_at ? `${ui.when(ev.starts_at, { day: "numeric", month: "short", year: "numeric" })} · ${ui.time(ev.starts_at)}` : ui.when(p.created_at, { day: "numeric", month: "short", year: "numeric" })}</span>
-        ${ev?.venue ? `<span class="an-meta">${icon("pin", "sm")} <span class="ellipsis">${esc(ev.venue)}</span></span>` : p.body ? `<p class="an-snip clamp2">${esc(p.body.replace(/[*_#>`]/g, "").slice(0, 160))}</p>` : ""}</div></article>`;
+    const [tag, tone] = tagOf(p), ev = p.events, img = p.images?.[0], body = p.body ? p.body.replace(/[*_#>`]/g, "").slice(0, 220) : "";
+    return `<article class="ck-post" data-post="${p.id}"><header>${ui.logo(p.clubs || {}, "sm")}<span class="min0 grow"><b class="ellipsis">${esc(p.clubs?.name || p.author_name || "Club")}</b><small>${ui.ago(p.created_at)}</small></span>${ui.st([tag, tone])}
+        <button class="an-more" data-amore="${p.id}" aria-label="More options">${icon("more")}</button></header>
+      <a class="ck-post-a" href="#/club/post?id=${p.id}"><b>${esc(p.title)}</b>${body ? `<p class="clamp3">${esc(body)}</p>` : ""}${img ? `<span class="ck-pic"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}
+        ${ev?.starts_at ? `<span class="ck-post-ev">${ui.dchip(ev.starts_at)}<span class="min0"><b>${ui.when(ev.starts_at, { weekday: "long" })}, ${ui.time(ev.starts_at)}</b>${ev.venue ? `<small class="ellipsis">${esc(ev.venue)}</small>` : ""}</span></span>` : ""}</a></article>`;
   }
   function bindRows(el) {
-    // Pictures from club sites sometimes fail to load; the poster underneath shows instead.
-    kit.$$(".an-thumb img, .pd-hero > img", el).forEach((im) => { const drop = () => im.remove(); if (im.complete && !im.naturalWidth) drop(); else im.addEventListener("error", drop); });
+    // Pictures from club sites sometimes fail to load; the post reads fine without its frame.
+    kit.$$(".ck-pic > img", el).forEach((im) => { const drop = () => im.parentElement.remove(); if (im.complete && !im.naturalWidth) drop(); else im.addEventListener("error", drop); });
     kit.$$("[data-amore]", el).forEach((b) => b.addEventListener("click", () => {
       const id = b.dataset.amore, on = saved().includes(id), url = `${kit.ctx.SITE}/app.html#/club/post?id=${id}`;
       ui.sheet("Announcement", `<div class="cl-list"><a class="cl-li" href="#/club/post?id=${id}">${icon("external", "sm")}<span class="body"><b>Open</b></span></a>
@@ -86,7 +83,7 @@ export function createPosts(kit) {
   function page() {
     const id = kit.param("id"); if (!id) return ui.emptyBox("notes", "Post not found", "");
     const pe = store.use(`post:${id}`, () => api.post(id));
-    return kit.back("#/club/feed", "Announcements") + ui.view(pe, (p) => {
+    return kit.back("#/club/feed", "News") + ui.view(pe, (p) => {
       if (!p) return ui.emptyBox("lock", "You can't see this post", "It may be for club members only, or it was removed.");
       const m = meta([p]), ce = store.use(`comments:${id}`, () => api.comments(id), { ttl: 20e3 });
       const mod = kit.can(p.club_id, "comments.moderate"), [tag, tone] = tagOf(p), re = m.r[p.id] || { n: 0, mine: null }, isSaved = saved().includes(p.id);
@@ -94,20 +91,19 @@ export function createPosts(kit) {
       const filled = ev?.form_id ? store.use(`club:fcount:${ev.form_id}`, () => api.formCount(ev.form_id), { ttl: 30e3 }).value ?? null : null;
       const following = kit.me() ? (store.use("me:follows", api.follows).value || []).includes(p.club_id) : false;
       const upcoming = ev && new Date(ev.ends_at || ev.starts_at) > Date.now();
-      return `<div class="pd-hero">${poster(p, true)}${p.images?.[0] ? `<img src="${esc(p.images[0])}" alt="" referrerpolicy="no-referrer">` : ""}<span class="an-tag t-${tone}">${tag}</span>
-          <button class="pd-save" data-psave="${p.id}" aria-pressed="${isSaved}" aria-label="Save">${icon("bookmark", isSaved ? "solid" : "")}</button></div>
-        <section class="pd-main" data-post="${p.id}"><h1>${esc(p.title)}</h1>
+      return `${p.images?.[0] ? `<div class="ck-pic big"><img src="${esc(p.images[0])}" alt="" referrerpolicy="no-referrer"></div>` : ""}
+        <section class="card ck-article" data-post="${p.id}">${ui.st([tag, tone])}<h1>${esc(p.title)}</h1>
           <div class="pd-facts">${ev ? `<span>${icon("calendar", "sm")} ${ui.when(ev.starts_at, { day: "numeric", month: "short", year: "numeric" })} (${ui.when(ev.starts_at, { weekday: "long" })})</span><span>${icon("clock", "sm")} ${ui.time(ev.starts_at)}${ev.ends_at ? ` - ${ui.time(ev.ends_at)}` : ""}</span>${ev.venue ? `<span>${icon("pin", "sm")} ${esc(ev.venue)}</span>` : ""}`
             : `<span>${icon("calendar", "sm")} ${ui.when(p.created_at, { day: "numeric", month: "short", year: "numeric" })}</span>${p.author_name ? `<span>${icon("user", "sm")} ${esc(p.author_name)}</span>` : ""}`}</div>
           ${p.clubs ? `<div class="pd-club"><a class="row nowrap min0" style="gap:12px;color:inherit;text-decoration:none" href="#/club/c?slug=${encodeURIComponent(p.clubs.slug)}">${ui.logo(p.clubs, "md")}<span class="min0"><b>${esc(p.clubs.name)}${ui.verified(p.clubs)}</b><span>@${esc(p.clubs.slug)}</span></span></a>
-            ${kit.me() ? `<button class="btn sm outline" id="pd-follow" aria-pressed="${following}">${icon(following ? "check" : "plus", "sm")} ${following ? "Following" : "Follow"}</button>` : ""}</div>` : ""}
+            ${ui.followBtn({ ...p.clubs, id: p.club_id }, following)}</div>` : ""}
           ${p.body ? `<div class="pd-body">${ui.rich(p.body)}</div>` : ""}
           ${p.images?.length > 1 ? `<div class="cl-imgs n${Math.min(p.images.length - 1, 3)}">${p.images.slice(1, 4).map((u) => `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>` : ""}
-          ${ev?.perks?.length ? `<div class="pd-hl"><h2>${icon("star", "solid")} Event Highlights</h2><ul>${ev.perks.map((x) => `<li>${icon("checkc", "solid")}${esc(x)}</li>`).join("")}</ul></div>` : ""}
+          ${ev?.perks?.length ? `<div class="pd-hl"><h2>${icon("star", "solid")} Highlights</h2><ul>${ev.perks.map((x) => `<li>${icon("checkc", "solid")}${esc(x)}</li>`).join("")}</ul></div>` : ""}
           ${ev?.speakers?.length ? `<h2 class="pd-h">${icon("mic", "sm")} Speakers</h2><div class="pd-spk">${ev.speakers.map((x) => `<div>${x.photo ? `<img src="${esc(x.photo)}" alt="">` : `<span class="ph">${esc(ui.initials(x.name))}</span>`}<span class="min0"><b>${esc(x.name)}</b><span>${esc(x.role || "")}</span></span></div>`).join("")}</div>` : ""}
           ${ev && upcoming ? `<div class="pd-reg">${ev.capacity || filled != null ? `<div>${icon("users")}<span><b>${filled ?? "–"}${ev.capacity ? ` / ${ev.capacity}` : ""}</b><span>Registered</span></span></div>` : ""}
-            ${ev.form_id ? `<div class="ok">${icon("lock", "sm")}<span><b>Registration Open</b><span>Until ${ui.when(ev.starts_at, { day: "numeric", month: "short", year: "numeric" })}</span></span></div>` : ""}
-            <a class="btn primary lg" href="#/club/event?id=${ev.id}">Register Now ${icon("arrow", "sm")}</a></div>`
+            ${ev.form_id ? `<div class="ok">${icon("lock", "sm")}<span><b>Registration open</b><span>Until ${ui.when(ev.starts_at, { day: "numeric", month: "short", year: "numeric" })}</span></span></div>` : ""}
+            <a class="btn primary lg" href="#/club/event?id=${ev.id}">Register</a></div>`
             : ev ? `<a class="btn outline block mt-s" href="#/club/event?id=${ev.id}">View event</a>`
             : p.link ? `<a class="btn primary block mt-s" href="${esc(p.link)}" ${p.link.startsWith("https://") ? 'target="_blank" rel="noopener noreferrer"' : ""}>${p.link.startsWith("#/club/form") ? "Open the form" : "Open link"} ${icon("arrow", "sm")}</a>` : ""}
           <h3 hidden>${esc(p.title)}</h3>
@@ -125,10 +121,6 @@ export function createPosts(kit) {
   page.mount = (el) => {
     const id = kit.param("id"), p = store.peek(`post:${id}`);
     bind(el); bindRows(el); kit.bindRetry(el);
-    kit.$("#pd-follow", el)?.addEventListener("click", async (ev) => {
-      if (!p) return; const on = ev.currentTarget.getAttribute("aria-pressed") === "true";
-      try { await (on ? api.unfollow(p.club_id) : api.follow(p.club_id)); store.invalidate("me:follows", "clubs:counts"); } catch (err) { kit.toast(err.message, "error"); }
-    });
     kit.$("#cm-form", el)?.addEventListener("submit", async (e) => {
       e.preventDefault(); const f = e.target, body = f.body.value.trim(); if (!body || !p) return;
       kit.ctx.busy(f.querySelector("button"), true, "");

@@ -6,11 +6,10 @@ import { attendanceRoom } from "./portaldata.ts";
 export function install(ctx) {
   const { pages, icon, esc, $, $$, openModal, modalHead } = ctx;
   const S = () => ctx.S;
-  let sem = "";
   const minOf = (code) => Number(S().attendance?.[code]?.min) || 70;
   const fmt = (d, o = { day: "numeric", month: "short" }) => new Date(d + "T00:00:00").toLocaleDateString("en-GB", o);
   const sems = () => S().portalAtt?.sems || [];
-  const pick = () => sems().find((x) => x.sem === sem) || sems().find((x) => x.sem === S().routineSem) || sems()[0];
+  const pick = () => sems().find((x) => x.sem === S().routineSem); // the semester chosen for the whole app
 
   /* One line on what this number means for you. */
   function advice(c) {
@@ -33,18 +32,18 @@ export function install(ctx) {
   pages.attendance = () => {
     const A = S().portalAtt, s = pick();
     const head = ctx.head("Attendance", A ? `Official, from the EWU portal · read ${esc(ctx.fmtDate(A.at))}` : "Your official attendance from the EWU portal.", A ? `<a class="btn sm outline" href="#/sync">${icon("sync", "sm")} Sync again</a>` : "");
+    if (!s && sems().length) { const phase = ctx.semPhase(), err = S().semLog?.[S().routineSem]?.attendance?.error, last = sems()[0].sem;
+      return `${head}<div class="card">${ctx.empty("icon:checkc", phase === "next" ? "No classes held yet" : "No attendance for this semester", err ? `The last sync couldn't read it: ${esc(err)}.` : phase === "next" ? "Attendance starts with the first class. Your past semesters are in the semester menu." : "The portal listed no attendance for it. Sync again or pick another semester.", `<div class="row center"><a class="btn primary" href="#/sync?parts=attendance">${icon("sync")} Sync attendance</a><button class="btn outline" id="pa-last">${icon("calendar")} See ${esc(last.replace("-", " "))}</button></div>`)}</div>`; }
     if (!s) return `${head}<div class="card">${ctx.empty("icon:checkc", "No portal attendance yet", "Sign in to the EWU portal from Sync in the Android app. We read your Attendance History, class by class, like the portal's eye button.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync from the portal</a>`)}</div>`;
     const P = s.courses.reduce((a, c) => a + c.present, 0), T = s.courses.reduce((a, c) => a + c.total, 0), risk = s.courses.filter((c) => c.pct !== null && c.pct < minOf(c.code)).length;
-    const current = s.sem === S().routineSem;
     return `${head}
-      ${sems().length > 1 ? `<label class="field pa-sem"><span class="xs">Semester</span><select class="select sm" id="pa-sem" aria-label="Semester">${sems().map((x) => `<option value="${esc(x.sem)}" ${x.sem === s.sem ? "selected" : ""}>${esc(x.sem.replace("-", " "))}${x.sem === S().routineSem ? " (current)" : ""}</option>`).join("")}</select></label>` : ""}
       <section class="card mt pa-hero"><div><span class="xs">${esc(s.sem.replace("-", " "))} · ${s.courses.length} course${s.courses.length === 1 ? "" : "s"}</span><b class="num">${T ? Math.round((100 * P) / T) : 0}%</b><span class="small">${P} of ${T} classes attended</span></div>
         <span class="pill ${risk ? "red" : "green"}">${risk ? `${risk} below the minimum` : "All courses on track"}</span></section>
-      <div class="grid g2 mt">${s.courses.map((c) => card(c, current && S().routine.some((r) => r.code === c.code))).join("")}</div>
+      <div class="grid g2 mt">${s.courses.map((c) => card(c, ctx.semPhase() !== "past" && S().routine.some((r) => r.code === c.code))).join("")}</div>
       <p class="xs mt">Not-marked classes count as absent on the portal. Most courses need 70%; set your course's own minimum under Plan ahead.</p>`;
   };
   pages.attendance.mount = (el) => {
-    $("#pa-sem", el)?.addEventListener("change", (e) => { sem = e.target.value; ctx.rerender(); });
+    $("#pa-last", el)?.addEventListener("click", () => ctx.selectSemester(sems()[0].sem));
     $$("[data-pa-days]", el).forEach((b) => b.addEventListener("click", () => {
       const c = pick()?.courses.find((x) => x.code === b.dataset.paDays);
       if (!c) return;

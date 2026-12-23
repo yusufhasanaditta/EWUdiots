@@ -16,7 +16,7 @@ export function install(ctx) {
   let memo = { key: "", v: null };
   function curPlan() {
     const St = S(), fc = ctx.flowchart ? ctx.flowchart() : { none: true }, cur = St.curriculum || [];
-    const curSem = St.routineSem || ctx.currentSemester(), current = [...new Set(ctx.activeRoutine().map((r) => r.code))];
+    const base = ctx.planRoutine(), curSem = base.sem || ctx.currentSemester(), current = [...new Set(base.rows.map((r) => r.code))];
     // The key holds every input build() reads, so a re-sync or an edit rebuilds the plan.
     const key = JSON.stringify([St.grades.map((g) => [g.sem, g.code, g.g]), current, (St.dropped || []).map((d) => [d.sem, d.code]),
       St.curEdit || {}, fc.name || fc.loading || fc.none || "", (fc.semesters || []).length, cur.map((c) => [c.code, c.cr, c.prereq]), curSem, St.profile?.id, St.rules?.maxCredit, St.rules?.minCredit]);

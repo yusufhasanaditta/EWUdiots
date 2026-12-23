@@ -24,9 +24,9 @@ export function register(pages, kit) {
     const fe = store.use(`feed:${scope}:${only}:${ids ? ids.join(",") : "all"}`, () => api.feed({ clubIds: ids, limit: 80 }), { ttl: 45e3 });
     const writer = mine.filter((m) => kit.can(m.club_id, "posts.write"));
     const filtered = scope !== "all" || only;
-    return `<header class="an-head"><div class="min0"><h1>Announcements</h1><p>Stay updated with the latest news, events, and updates from all clubs.</p></div>
-        ${writer.length ? `<button class="btn primary" id="an-new">${icon("plus", "sm")} New Announcement</button>` : ""}</header>
-      <div class="an-search"><label class="rs-search grow">${icon("search", "sm")}<input class="input" id="an-q" type="search" value="${esc(q)}" placeholder="Search announcements, clubs or keywords…" aria-label="Search announcements"></label>
+    return `<header class="an-head"><div class="min0"><h1>News</h1></div>
+        ${writer.length ? `<button class="btn primary" id="an-new">${icon("plus", "sm")} New post</button>` : ""}</header>
+      <div class="an-search"><label class="rs-search grow">${icon("search", "sm")}<input class="input" id="an-q" type="search" value="${esc(q)}" placeholder="Search club news" aria-label="Search announcements"></label>
         <button class="an-filter ${filtered ? "on" : ""}" id="an-filter" aria-label="Filter">${icon("filter")}</button></div>
       <nav class="an-chips" role="tablist">${CHIPS.map(([v, l]) => `<button role="tab" data-chip="${v}" aria-selected="${chip === v}">${l}</button>`).join("")}</nav>
       ${scope === "mine" && !myIds.length ? `<div class="card soft row nowrap mt-s"><span class="itile purple">${icon("community")}</span><div class="grow"><b>You're not in a club yet</b><p class="small muted">Join a club to see its member posts here.</p></div><a class="btn sm" href="#/club/explore">Explore</a></div>` : ""}

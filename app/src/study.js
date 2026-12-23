@@ -508,10 +508,10 @@ export function install(ctx) {
   /* 12-semester plan (4 years × Spring/Summer/Fall): semesters you've done (grades and synced classes), this one, then
      the road map from the curriculum. Any future semester can be edited by hand; "Auto-plan" fills the rest again. */
   // The first semester: the one in the student ID ("2026-2-…" = Summer 2026), or an earlier one if grades go back further.
-  const firstSem = (St, rows) => firstSemOf(St.profile?.id, rows.map((r) => r.sem).filter((x) => x && x !== "Earlier"), St.routineSem || ctx.currentSemester());
+  const firstSem = (St, rows) => firstSemOf(St.profile?.id, rows.map((r) => r.sem).filter((x) => x && x !== "Earlier"), ctx.planRoutine().sem || ctx.currentSemester());
   /* Semesters already finished: from the first one (student ID, else the earliest grade) up to, not including, now. */
   function doneSems(St, rows) {
-    const cur = St.routineSem || ctx.currentSemester(), out = [];
+    const cur = ctx.planRoutine().sem || ctx.currentSemester(), out = [];
     for (let s = firstSem(St, rows), i = 0; s && ctx.semesterKey(s) < ctx.semesterKey(cur) && i < 24; s = nextSem(s), i++) out.push(s);
     return out;
   }
@@ -539,7 +539,7 @@ export function install(ctx) {
     });
   }
   function plan12(St, rows, curCodes, plan) {
-    const cur = St.routineSem || ctx.currentSemester(), own = (St.plan12 = St.plan12 || {});
+    const cur = ctx.planRoutine().sem || ctx.currentSemester(), own = (St.plan12 = St.plan12 || {});
     const auto = Object.fromEntries(plan.map((p) => [p.sem, p.courses.map((c) => ({ code: c.code, title: c.title, cr: c.cr }))]));
     const cr = semUi.crOf;
     let sem = firstSem(St, rows);
@@ -548,7 +548,7 @@ export function install(ctx) {
       const done = rows.filter((r) => r.sem === sem), k = ctx.semesterKey(sem), ck = ctx.semesterKey(cur);
       const state = k < ck ? "done" : k === ck ? "now" : "next";
       const courses = state === "done" ? done.map((r) => ({ code: r.code, title: r.title, cr: r.cr, g: r.g || "" }))
-        : state === "now" ? curCodes.map((c) => ({ code: c, title: (St.routine.find((r) => r.code === c) || {}).title || "", cr: cr(c) }))
+        : state === "now" ? curCodes.map((c) => ({ code: c, title: (ctx.planRoutine().rows.find((r) => r.code === c) || {}).title || "", cr: cr(c) }))
           : own[sem] ? own[sem].map((c) => ({ code: c, cr: cr(c), title: (St.curriculum || []).find((x) => x.code === c)?.title || "" })) : auto[sem] || [];
       out.push({ n: i + 1, sem, state, courses, mine: !!own[sem] });
     }
@@ -575,13 +575,14 @@ export function install(ctx) {
     return { code, title: g?.title || row?.title || cur?.title || "", sec: row?.sec || "", faculty: row?.faculty || "", room: row?.room || "", sem: g?.sem || hist?.[0] || "", g: g?.g || "", cr: g?.cr ?? cur?.cr ?? "", past: true };
   }
   pages.courses = () => {
-    const St = S(), cur = myCourses().filter((c) => St.routine.some((r) => r.code === c.code)), curCodes = cur.map((c) => c.code);
+    const St = S(), cur = myCourses().filter((c) => St.routine.some((r) => r.code === c.code));
+    const base = ctx.planRoutine(), baseSem = base.sem || ctx.currentSemester(), curCodes = [...new Set(base.rows.map((r) => r.code))]; // plans start from now, not from the semester on screen
     const ds = degreeStatus(St.curriculum || [], St.grades, curCodes), g = ctx.cgpaOf(St.grades), total = Number(St.profile?.creditsTotal) || 140;
     const earned = Math.max(g.earned || 0, Number(St.profile?.creditsDone) || 0), pct = Math.min(100, Math.round((100 * earned) / total));
     const perSem = Number(St.settings.perSem) || 15;
-    const plan = St.curriculum?.length ? roadmap(St.curriculum, St.grades, curCodes, nextSem(St.routineSem || ctx.currentSemester()), { perSem, planned: St.planner.courses || [] }) : [];
+    const plan = St.curriculum?.length ? roadmap(St.curriculum, St.grades, curCodes, nextSem(baseSem), { perSem, planned: St.planner.courses || [] }) : [];
     const leftCr = St.curriculum?.length ? ds.credits.left : Math.max(0, total - earned - ds.credits.current);
-    const gradSem = plan.length ? plan[plan.length - 1].sem : leftCr > 0 ? (() => { let s = St.routineSem || ctx.currentSemester(); for (let i = 0; i < Math.ceil(leftCr / perSem); i++) s = nextSem(s); return s; })() : St.routineSem;
+    const gradSem = plan.length ? plan[plan.length - 1].sem : leftCr > 0 ? (() => { let s = baseSem; for (let i = 0; i < Math.ceil(leftCr / perSem); i++) s = nextSem(s); return s; })() : baseSem;
     const card = (c) => {
       const att = attOf(c.code), ms = ctx.marksSummary ? ctx.marksSummary(c.code) : null;
       return `<a class="ccard" href="#/course?c=${encodeURIComponent(c.code)}" style="--cc:${ctx.colorFor(c.code)}"><span class="chev-abs">${icon("chevR")}</span><h3>${esc(c.code)}</h3><div class="t">${esc(c.title || "")}</div>
@@ -617,7 +618,7 @@ export function install(ctx) {
           <li class="road-step end"><span class="road-dot">${icon("cap", "sm")}</span><div><b>Graduation</b><p class="small muted">Around the end of ${esc(gradSem)} if you keep ${perSem} credits a semester and pass everything.</p></div></li></ol>`
         : `<div class="card mt">${ctx.empty("icon:map", "Your road map needs the curriculum", leftCr > 0 ? `About ${leftCr} credits left: at ${perSem} a semester you'd finish around ${gradSem}. Sync your curriculum for a course-by-course plan.` : "Sync your curriculum from the portal to plan every semester.", `<a class="btn primary" href="#/sync">Sync portal</a>`)}</div>`;
     }
-    return `${ctx.demoBanner()}${ctx.head("My Courses", "Everything you've done, what's on now, and what's left until graduation.", `<span class="pill" style="padding:8px 12px">${esc(St.routineSem || ctx.currentSemester())}</span>`)}
+    return `${ctx.demoBanner()}${ctx.head("Courses", "What's on now, what you've done, and what's left.")}
       <section class="deg-hero fx-rise"><i class="sheen" aria-hidden="true"></i><div class="ring lg" style="--p:${pct}"><div><b>${pct}%</b><span>of degree</span></div></div>
         <div class="deg-stats">${[["Credits earned", `${earned} / ${total}`], ["Courses done", finishedCount(pastRows(St, ds))], ["This semester", cur.length], [St.curriculum?.length ? "Courses left" : "Credits left", St.curriculum?.length ? ds.left.length : leftCr], ["Graduation", gradSem || "—"]].map(([l, v]) => `<div><span>${l}</span><b class="num">${esc(String(v))}</b></div>`).join("")}</div></section>
       <div class="mt">${ctx.seg([["ongoing", "This semester"], ["plan12", "Semesters"], ["completed", "Completed"], ["left", "Still to take"], ["roadmap", "Road map"]], coTab, "data-co")}</div>

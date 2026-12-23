@@ -1,5 +1,5 @@
 /* Polls & voting (#/club/polls, #/club/poll?id=) and club elections (#/club/elections, #/club/election?id=), from the
-   "Polls & Voting" and "Club Election" boards. Polls: quick member votes (anonymous or named; named votes can be
+   "Polls" and "Club Election" boards. Polls: quick member votes (anonymous or named; named votes can be
    changed while open). Elections: nomination → verification → campaign → voting → results, one anonymous ballot per
    position (who voted and what they chose are stored apart), and the Club Admin applies the results, which hands
    the winners their positions and saves the outgoing committee to History. */
@@ -30,12 +30,12 @@ export function register(pages, kit) {
   pages["club/polls"] = () => {
     const g = kit.gate("polls"); if (g) return g;
     const mine = kit.myClubs(), ids = mine.map((m) => m.club_id);
-    if (!ids.length) return ui.ph("Polls & Voting", "Make decisions together, transparently") + ui.emptyBox("bars", "Join a club to vote", "Polls and elections are for club members.", `<a class="btn primary" href="#/club/explore">Find clubs</a>`);
+    if (!ids.length) return ui.ph("Polls", "") + ui.emptyBox("bars", "Join a club to vote", "Polls and elections are for club members.", `<a class="btn primary" href="#/club/explore">Find clubs</a>`);
     const pe = store.use(`me:polls:${ids.join(",")}`, () => api.clubPollsAll(ids), { ttl: 30e3 });
     const ve = store.use(`me:voted:${(pe.value || []).length}`, () => api.myVotes((pe.value || []).map((p) => p.id)), { ttl: 30e3 });
     const counts = store.use("clubs:counts", api.counts, { ttl: 60e3 }).value || {};
     const creators = kit.clubsWith("polls.create");
-    return `${ui.ph("Polls & Voting", "Make decisions together, transparently", creators.length ? `<button class="btn primary" id="pl-new">${icon("plus")} Create Poll</button>` : "")}
+    return `${ui.ph("Polls", "", creators.length ? `<button class="btn primary" id="pl-new">${icon("plus")} Create Poll</button>` : "")}
       ${ui.seg([["polls", "Polls"], ["elections", "Elections"]], "polls", (v) => (v === "elections" ? "#/club/elections" : "#/club/polls"), "sm")}
       ${ui.view(pe, (rows) => {
         const n = (s) => rows.filter((p) => pollState(p) === s).length;
@@ -135,7 +135,7 @@ export function register(pages, kit) {
     const ids = kit.myClubs().map((m) => m.club_id);
     const ee = store.use(`me:elections:${ids.join(",")}`, () => api.elections(ids), { ttl: 45e3 });
     const runners = kit.myClubs().filter((m) => m.rank <= 3 && kit.can(m.club_id, "elections.manage"));
-    return `${ui.ph("Club Elections", "Manage elections, nominations, voting, and executive transitions", runners.length ? `<button class="btn primary" id="el-new">${icon("plus")} New Election</button>` : "")}
+    return `${ui.ph("Elections", "", runners.length ? `<button class="btn primary" id="el-new">${icon("plus")} New Election</button>` : "")}
       ${ui.seg([["polls", "Polls"], ["elections", "Elections"]], "elections", (v) => (v === "elections" ? "#/club/elections" : "#/club/polls"), "sm")}
       <nav class="cl-seg fill">${[["ongoing", "Ongoing"], ["upcoming", "Upcoming"], ["past", "Past Elections"]].map(([v, l]) => `<button data-et="${v}" aria-pressed="${etab === v}">${l}</button>`).join("")}</nav>
       ${ui.view(ee, (rows) => {

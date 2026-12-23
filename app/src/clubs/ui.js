@@ -30,7 +30,10 @@ export function createUI(ctx) {
   /* ── Identity ── */
   const logo = (club, size = "md") => club?.logo_url
     ? `<img class="cl-logo ${size}" src="${esc(club.logo_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
-    : `<span class="cl-logo ${size} mono" style="--cc:${esc(club?.color || "#7C3AED")}" aria-hidden="true">${esc(club?.short_name?.replace(/^EWU/, "").slice(0, 4) || initials(club?.name))}</span>`;
+    : `<span class="cl-logo ${size} mono" style="--cc:${esc(tint(club))}" aria-hidden="true">${esc(club?.short_name?.replace(/^EWU/, "").slice(0, 4) || initials(club?.name))}</span>`;
+  /* A club that never picked a colour (all have the database default) gets its category's, so the list isn't one purple wall. */
+  const HUE = { tech: "#2563EB", business: "#0F766E", arts: "#DB2777", social: "#DC2626", debate: "#B45309", sports: "#15803D", science: "#0E7490" };
+  const tint = (club) => (club?.color && !/^#7c3aed$/i.test(club.color) ? club.color : HUE[club?.category] || "#7C3AED");
   const verified = (club) => (club?.verified ? `<span class="cl-verified" title="Verified by the EWUdiots team">${icon("checkc", "sm")}<span class="sr-only">Verified</span></span>` : "");
   const pill = (text, tone = "") => `<span class="pill ${tone}">${text}</span>`;
   const audiencePill = (v, wing = "") => (v === "public" ? "" : pill(`${icon(v === "exec" ? "lock" : "users", "sm")} ${esc(v === "wing" && wing ? `${wing} wing` : AUDIENCES[v] || v)}`, v === "exec" ? "amber" : "purple"));
@@ -38,17 +41,26 @@ export function createUI(ctx) {
   const rolePill = (rank, name) => `<span class="cl-role t-${rankTone(rank)}">${icon(rank <= 3 ? "crown" : rank <= 6 ? "users" : "user")}${esc(name)}</span>`;
   const person = (name, sub = "", right = "") => `<div class="lrow"><span class="avatar sm">${esc(initials(name))}</span><span class="body"><b>${esc(name || "Member")}</b>${sub ? `<span>${sub}</span>` : ""}</span>${right}</div>`;
 
-  /** Directory card for a club. */
-  const clubCard = (club, { members = 0, followers = 0, mine = null, following = false } = {}) => `
-    <a class="cl-card" href="#/club/c?slug=${encodeURIComponent(club.slug)}" style="--cc:${esc(club.color)}">
-      <span class="cl-card-band" aria-hidden="true"></span>
-      <div class="row nowrap" style="gap:12px">${logo(club)}<div class="grow min0"><b class="ellipsis cl-name">${esc(club.name)}${verified(club)}</b>
-        <span class="xs">${esc(CATEGORIES[club.category] || "Club")}${club.status === "active" ? ` · ${plural(members, "member")}` : ""}</span></div></div>
-      ${club.tagline ? `<p class="small muted cl-tag">${esc(club.tagline)}</p>` : ""}
-      <div class="row" style="gap:6px;margin-top:auto">
-        ${mine ? pill(`${icon("checkc", "sm")} ${esc(mine.role_name)}`, "green") : ""}${following && !mine ? pill(`${icon("bell", "sm")} Following`, "purple") : ""}
-        ${club.recruiting && club.status === "active" ? pill(`${icon("userpen", "sm")} Recruiting`, "amber") : ""}
-        ${club.status === "unclaimed" ? pill("Not on EWUdiots yet") : ""}${followers ? `<span class="xs push">${plural(followers, "follower")}</span>` : ""}</div></a>`;
+  /** Cover art: the picture, or the club's colour with its initials. Never invents a photo. */
+  const cover = (club, img = club?.cover_url) => `<span class="ck-cover" style="--cc:${esc(tint(club))}" aria-hidden="true">${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<b>${esc(club?.short_name?.replace(/^EWU\s*|\s*club$/gi, "").slice(0, 8) || initials(club?.name))}</b>`}</span>`;
+  /** Follow button: works anywhere (index.js listens for [data-follow]). */
+  const followBtn = (club, on) => `<button type="button" class="btn sm ${on ? "neutral" : "soft"}" data-follow="${esc(club.id)}" aria-pressed="${!!on}" aria-label="${on ? "Unfollow" : "Follow"} ${esc(club.name)}">${on ? "Following" : "Follow"}</button>`;
+  /** Club card: cover, logo over its edge, name, size, and one action. */
+  const clubCard = (club, { members = 0, followers = 0, mine = null, following = false, follow = false } = {}) => `
+    <article class="ck-club">${cover(club)}${logo(club, "lg")}
+      <a class="ck-link" href="#/club/c?slug=${encodeURIComponent(club.slug)}"><b class="clamp2">${esc(club.name)}${verified(club)}</b></a>
+      <span class="ck-sub">${esc(CATEGORIES[club.category] || "Club")}${club.status !== "active" ? " · Not on EWUdiots yet" : members ? ` · ${plural(members, "member")}` : followers ? ` · ${plural(followers, "follower")}` : ""}</span>
+      <div class="ck-foot-row">${club.recruiting && club.status === "active" && !mine ? st(["Recruiting", "green"]) : mine ? st([mine.role_name || "Member", "purple"]) : ""}${follow ? followBtn(club, following) : ""}</div></article>`;
+  /** Event card with a poster, the day on it, and what it costs. */
+  const eventCard = (e) => {
+    const tiers = e.ticketing?.enabled ? e.ticketing.tiers || [] : [], low = tiers.length ? Math.min(...tiers.map((x) => Number(x.price) || 0)) : null;
+    const c = e.clubs || {}, ended = new Date(e.ends_at || new Date(e.starts_at).getTime() + 3 * 36e5) < Date.now(), live = !ended && new Date(e.starts_at) < Date.now();
+    return `<a class="ck-ev ${ended ? "past" : ""}" href="#/club/event?id=${e.id}"><span class="ck-evart">${cover(c, e.image)}${dchip(e.starts_at)}${live ? st(["Happening now", "green"]) : ended ? st(["Ended", "gray"]) : e.visibility === "members" ? st(["Members only", "gray"], "lock") : ""}</span>
+      <b class="clamp2">${esc(e.title)}</b><span class="ck-sub">${when(e.starts_at, { weekday: "short" })}${e.all_day ? ", all day" : `, ${time(e.starts_at)}`}${e.venue ? ` · ${esc(e.venue)}` : ""}</span>
+      <span class="ck-evby">${logo(c, "xs")}<span class="ellipsis">${esc(c.short_name || c.name || e.organizer || "")}</span>${low !== null ? `<b class="num">${low > 0 ? `From ${money(low)}` : "Free"}</b>` : e.form_id && !ended ? "<b>Register</b>" : ""}</span></a>`;
+  };
+  /** One dated line: a meeting or an event. */
+  const agendaRow = (x) => `<a class="cl-li" href="${x.href}">${dchip(x.at)}<span class="body"><b class="clamp2">${esc(x.title)}</b><span>${time(x.at)}${x.place ? ` · ${esc(x.place)}` : ""}</span></span>${x.kind ? st([x.kind, x.kind === "Meeting" ? "amber" : "purple"]) : ""}</a>`;
 
   /* ── States ── */
   const skeleton = (n = 3, h = 96) => `<div class="stack">${Array.from({ length: n }, () => `<div class="skel" style="height:${h}px"></div>`).join("")}</div>`;
@@ -104,7 +116,7 @@ export function createUI(ctx) {
     return `<${tag} class="cl-stat t-${tone}" ${href ? `href="${href}"` : ""}><span class="itile sm ${tone}">${icon(ic)}</span><span class="txt"><b class="num">${num}</b><span class="lbl">${label}</span></span>
       ${d || spark || sub ? `<span class="foot">${d ? `<span class="d ${d.up ? "up" : "down"}">${d.text}</span>` : sub ? `<span class="xs">${sub}</span>` : "<span></span>"}${spark}</span>` : ""}</${tag}>`;
   };
-  const tile = (ic, tone, label, href, badge = 0) => `<a class="cl-tile t-${tone}" href="${href}">${icon(ic)}<span>${label}</span>${badge ? `<span class="badge-n">${badge > 9 ? "9+" : badge}</span>` : ""}</a>`;
+  const tile = (ic, tone, label, href, badge = 0) => `<a class="ck-tile" href="${href}"><span class="itile ${tone}">${icon(ic)}</span><span>${label}</span>${badge ? `<span class="badge-n">${badge > 9 ? "9+" : badge}</span>` : ""}</a>`;
   /** Pill tabs: items [[value, label, count?]], links built with href(value). */
   const seg = (items, active, href, cls = "") => `<nav class="cl-seg ${cls}" role="tablist">${items.map(([v, l, n]) => `<a role="tab" href="${href(v)}" aria-selected="${v === active}">${l}${n != null ? ` <span class="n">${n}</span>` : ""}</a>`).join("")}</nav>`;
   /** Status pill: [label, tone] from a status table, always text + colour. */
@@ -134,7 +146,7 @@ export function createUI(ctx) {
   /** Confirm before anything consequential, then run fn (errors show as a toast and keep the dialog open). */
   const confirm = (title, text, yes, fn, danger = false) => ctx.confirmModal(title, text, yes, fn, danger);
 
-  return { when, dateShort, dateLong, dateTime, ago, initials, rich, plural, logo, verified, pill, audiencePill, rolePill, person, clubCard,
+  return { when, dateShort, dateLong, dateTime, ago, initials, rich, plural, logo, verified, pill, audiencePill, rolePill, person, cover, followBtn, clubCard, eventCard, agendaRow,
     skeleton, errorBox, emptyBox, view, field, input, area, select, toggle, values, fail, pickFile, shrink, download, sheet,
     ph, stat, tile, seg, st, ava, avaStack, dchip, art, money, time, sec, ftype, size, pager, qrSvg, confirm };
 }

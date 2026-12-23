@@ -14,6 +14,7 @@ import { icon } from "../icons.js";
 import { pieHtml } from "../pie.ts";
 import { createHelpdesk } from "./helpdesk.js";
 import "../v232.css";
+import "../v246.css";
 import { FEATURES } from "../content.js";
 import { BLOCKS, floorsOf, floorLabel, parseRoom } from "../campus-data.js";
 import { supabaseBackend, demoBackend } from "./backend.js";

@@ -13,24 +13,11 @@ export function install(ctx) {
   const DS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   /* ═════════════ ROUTINE ═════════════ */
-  let rView = "grid", rWeek = 0, rDay = new Date().getDay(), rSem = "";
-  /* Every semester the portal has a class schedule for (newest first), and a picker when there's more than one. */
-  const routineSems = (St) => [...new Set([St.routineSem, ...Object.keys(St.history || {}).filter((k) => St.history[k]?.length)].filter(Boolean))].sort((a, b) => ctx.semesterKey(b) - ctx.semesterKey(a));
-  const semPicker = (St) => { const list = routineSems(St); return list.length > 1 ? `<select class="select sm" id="r-sem" aria-label="Semester">${list.map((x) => `<option value="${esc(x)}" ${x === (rSem || St.routineSem) ? "selected" : ""}>${esc(x.replace("-", " "))}${x === St.routineSem ? " (current)" : ctx.semesterKey(x) > ctx.semesterKey(St.routineSem) ? " (next)" : ""}</option>`).join("")}</select>` : ""; };
-  /* Another semester's schedule from the portal: read only, by weekday, with each course's section and faculty. */
-  function otherSemester(St, sem) {
-    const rows = St.history[sem], blocks = ctx.expand(rows.map((r, i) => ({ ...r, id: r.id || `h${i}` }))), next = ctx.semesterKey(sem) > ctx.semesterKey(St.routineSem);
-    const courses = [...new Map(rows.slice().sort((x, y) => Number(Boolean(y.lab)) - Number(Boolean(x.lab))).map((r) => [r.code, r])).values()].sort((a, b) => a.code.localeCompare(b.code));
-    return `${ctx.head("My Routine", `${esc(sem.replace("-", " "))} · ${courses.length} Courses`, semPicker(St))}
-      <div class="alert r-other ${next ? "green" : "purple"}" style="margin-bottom:12px"><span class="a-ic">${icon(next ? "sparkle" : "calendar")}</span><div class="grow"><b>${next ? "Next semester, from your portal" : "A past semester, from your portal"}</b><p>${next ? "Your advised courses for " + esc(sem.replace("-", " ")) + ". When the semester starts, Home and this page offer to make it your routine." : "Read only. Your current routine is unchanged."}</p></div><button class="btn sm outline" id="r-sem-back">${icon("calendar", "sm")} Current semester</button></div>
-      ${listView(blocks, true)}
-      <section class="card mt"><h2 style="margin-bottom:6px">Courses</h2>${courses.map((r) => `<div class="lrow"><span style="width:4px;height:36px;border-radius:3px;background:${ctx.colorFor(r.code)}"></span><div class="body"><b>${esc(r.code)}${r.sec ? ` · Sec ${esc(r.sec)}` : ""}</b><span>${esc(r.title || "")}${r.faculty ? ` · ${esc(ctx.facName(r.faculty))}` : ""}</span></div><span class="xs">${esc(ctx.baseRoom(r.room) || "TBA")}</span></div>`).join("")}</section>`;
-  }
+  let rView = "grid", rWeek = 0, rDay = new Date().getDay();
   const weekStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + rWeek * 7); return d; };
   pages.routine = () => {
-    const St = S(), qs = ctx.qparam("sem"); if (qs) { rSem = qs === St.routineSem ? "" : qs; history.replaceState(null, "", "#/routine"); }
-    if (rSem && rSem !== St.routineSem && St.history?.[rSem]?.length) return otherSemester(St, rSem);
-    if (!St.routine.length) return `${ctx.head("My Routine", St.routineSem || "")}<div class="card">${ctx.empty("mascot-reading", "No Classes Yet", "Sync your Class Schedule, build one in the advising planner, or add classes by hand.",
+    const St = S();
+    if (!St.routine.length) return `${ctx.head("Routine", St.routineSem || "")}<div class="card">${ctx.empty("mascot-reading", "No Classes Yet", "Sync your Class Schedule, build one in the advising planner, or add classes by hand.",
       `<div class="row center"><a class="btn primary" href="#/sync">${icon("sync")} Sync Portal</a><button class="btn" id="add-class">${icon("plus")} Add Class</button></div>`)}</div>`;
     const blocks = ctx.expand(St.routine);
     const clashes = new Set();
@@ -40,8 +27,8 @@ export function install(ctx) {
     const range = `${ws.getDate()}${ws.getMonth() !== we.getMonth() ? " " + ws.toLocaleDateString("en-GB", { month: "short" }) : ""} – ${we.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
     const rDate = new Date(ws); rDate.setDate(ws.getDate() + W7.indexOf(rDay));
     const rOff = offOf(rDate), dayBlocks = rOff ? [] : blocks.filter((b) => b.day === rDay).sort((a, b) => a.s - b.s);
-    return `${ctx.demoBanner()}${ctx.rolloverCard()}<div class="d-only">${ctx.head("My Routine", `${esc(St.routineSem || "")} · ${nCourses} Courses`,
-      `${semPicker(St)}${ctx.seg([["grid", "Weekly View"], ["list", "List View"]], rView, "data-rv")}<button class="btn outline" id="ics-btn">${icon("plus")} Add to Google Calendar</button>`)}
+    return `${ctx.demoBanner()}<div class="d-only">${ctx.head("Routine", `${nCourses} course${nCourses === 1 ? "" : "s"} this semester`,
+      `${ctx.seg([["grid", "Weekly View"], ["list", "List View"]], rView, "data-rv")}<button class="btn outline" id="ics-btn">${icon("plus")} Add to Google Calendar</button>`)}
       <div class="row between" style="margin-bottom:12px"><div class="row"><button class="btn sm icon-only neutral" id="wk-prev" aria-label="Previous week">${icon("chevL")}</button><button class="btn sm icon-only neutral" id="wk-next" aria-label="Next week">${icon("chevR")}</button><b>${range}</b></div>
         <div class="row"><button class="btn sm" id="add-class">${icon("plus")} Add Class</button><button class="btn sm" id="share-btn">${icon("share")} Share</button><button class="btn sm ${rWeek ? "" : "neutral"}" id="wk-now">${icon("calendar")} This Week</button></div></div>
       ${clashes.size ? `<div class="alert red" style="margin-bottom:12px"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Outlined classes overlap. Tap one to edit it.</p></div></div>` : ""}
@@ -50,7 +37,7 @@ export function install(ctx) {
       <div class="dtiles">${upcoming(blocks).map((b) => `<a class="dtile" href="#/course?c=${encodeURIComponent(b.code)}"><span class="itile ${ctx.toneFor(b.code)}">${icon("calendar")}</span><div class="min0"><b>${esc(b.code)}</b><span class="ellipsis" style="display:block">${esc(b.title || "")}</span><span>${b.when} · ${esc(b.room || "TBA")}</span></div></a>`).join("")}</div></div>
 
       <div class="m-only">
-        <div class="row between" style="margin:4px 0 14px"><div><h1>My Routine</h1><p class="sub muted">${esc(St.routineSem || "")} · ${nCourses} Courses</p>${semPicker(St) ? `<div class="mt-s">${semPicker(St)}</div>` : ""}</div><div class="row"><button class="icon-btn" id="ics-btn-m" aria-label="Add to Google Calendar">${icon("calendar")}</button><button class="icon-btn" id="r-menu" aria-label="More options">${icon("morev")}</button></div></div>
+        <div class="row between" style="margin:4px 0 14px"><div><h1>Routine</h1><p class="sub muted">${nCourses} course${nCourses === 1 ? "" : "s"}</p></div><div class="row"><button class="icon-btn" id="ics-btn-m" aria-label="Add to Google Calendar">${icon("calendar")}</button><button class="icon-btn" id="r-menu" aria-label="More options">${icon("morev")}</button></div></div>
         <div class="day-chips" role="group" aria-label="Day">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<button data-day="${d}" aria-pressed="${rDay === d}">${DS[d]}<span class="dot ${blocks.some((b) => b.day === d) ? "" : "none"}"></span></button>`).join("")}</div>
         <div class="mt">${ctx.seg([["grid", `${icon("list")} List View`], ["cal", `${icon("calendar")} Calendar View`]], rView === "list" ? "grid" : rView === "grid" ? "grid" : "cal", "data-rvm", "fill")}</div>
         ${clashes.size ? `<div class="alert red mt"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Some classes overlap.</p></div></div>` : ""}
@@ -91,9 +78,7 @@ export function install(ctx) {
     return `<div class="grid g3">${W7.filter((d) => blocks.some((b) => b.day === d)).map((d) => { const bs = blocks.filter((b) => b.day === d).sort((a, b) => a.s - b.s); return `<section class="card"><h3>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}</h3>${ctx.dayRoute(bs, { edit: !ro })}</section>`; }).join("")}</div>`;
   }
   pages.routine.mount = (el) => {
-    ctx.mountRollover(el); ctx.mountDayRoute(el);
-    $("#r-sem", el)?.addEventListener("change", (e) => { rSem = e.target.value === S().routineSem ? "" : e.target.value; ctx.rerender(); });
-    $("#r-sem-back", el)?.addEventListener("click", () => { rSem = ""; ctx.rerender(); });
+    ctx.mountDayRoute(el);
     const on = (s, fn) => $$(s, el).forEach((b) => b.addEventListener("click", fn));
     on("[data-rv]", (e) => { rView = e.currentTarget.dataset.rv; ctx.rerender(); });
     on("[data-rvm]", (e) => { rView = e.currentTarget.dataset.rvm; ctx.rerender(); });
@@ -769,14 +754,14 @@ export function install(ctx) {
   function applyCombo(pick) {
     if (!pick) return;
     const O = ctx.offered(), P = S().planner, sem = P.sem || P.offeredSem || ctx.nextSemesterGuess();
-    confirmModal("Save as your routine?", `Your current routine (${S().routine.length} classes) will be replaced with this ${pick.c.length}-course plan for ${esc(sem)}. You can still edit it later.`, "Save Routine", () => {
+    confirmModal("Save as your routine?", `This ${pick.c.length}-course plan becomes your ${esc(sem.replace("-", " "))} routine. Your other semesters stay as they are, and you can edit it later.`, "Save Routine", () => {
       const St = S();
-      St.routine = pick.c.flatMap((o) => ctx.sectionRows(o.code, o.s).map(({ id, ...r }) => ({ ...r, id: uid(), title: O[o.code].title, room: r.room || "", faculty: o.s.faculty || "" })));
-      St.routineSem = sem;
+      const rows = pick.c.flatMap((o) => ctx.sectionRows(o.code, o.s).map(({ id, ...r }) => ({ ...r, id: uid(), title: O[o.code].title, room: r.room || "", faculty: o.s.faculty || "" })));
+      if (sem === St.routineSem) St.routine = rows; else St.history = { ...St.history, [sem]: rows.map(({ id, ...r }) => r) };
       const firstPlan = !St.study.ev.planner; St.study.ev.planner = true;
       ctx.logEvent("Academic", "calcheck", "green", "Routine planned", `${pick.c.length} courses saved for ${sem}.`, "#/routine");
       ctx.save(); if (firstPlan) ctx.study.award(20, "routine planned");
-      toast("Routine saved!", "success", `${pick.c.map((o) => o.code).join(", ")}`); ctx.go("#/routine");
+      toast("Routine saved!", "success", `${pick.c.map((o) => o.code).join(", ")}`); ctx.selectSemester(sem, { quiet: true }); ctx.go("#/routine");
     }, false, "calcheck");
   }
 
@@ -802,10 +787,10 @@ export function install(ctx) {
     const rows = semRows(), last = rows[rows.length - 1], prev = rows[rows.length - 2];
     const delta = last && prev ? last.cum.cgpa - prev.cum.cgpa : 0;
     const proj = rows.length >= 2 ? (() => { const t = rows.slice(-2).map((r) => r.term.cgpa), avgT = (t[0] + t[1]) / 2, cr = ctx.cgpaOf(St.grades).credits; return Math.min(4, (shown * cr + avgT * 15) / (cr + 15)); })() : 0;
-    if (!St.grades.length && !shown) return `${ctx.head("My CGPA", `Keep going, ${esc(ctx.firstName())}!`)}<div class="card">${ctx.empty("icon:bars", "No grades yet", "Sync your Grade Report to see your CGPA, semester trend and degree progress, or add courses by hand.", `<div class="row center"><a class="btn primary" href="#/sync">${icon("sync")} Sync Grade Report</a><button class="btn" id="g-add">${icon("plus")} Add Course</button></div>`)}</div>`;
+    if (!St.grades.length && !shown) return `${ctx.head("CGPA", `Keep going, ${esc(ctx.firstName())}!`)}<div class="card">${ctx.empty("icon:bars", "No grades yet", "Sync your Grade Report to see your CGPA, semester trend and degree progress, or add courses by hand.", `<div class="row center"><a class="btn primary" href="#/sync">${icon("sync")} Sync Grade Report</a><button class="btn" id="g-add">${icon("plus")} Add Course</button></div>`)}</div>`;
     const latest = {}; St.grades.slice().sort((a, b) => ctx.semesterKey(a.sem) - ctx.semesterKey(b.sem)).forEach((g) => { latest[g.code] = g; });
     const perf = Object.values(latest).filter((g) => !ctx.NON_GPA.has(g.g)).slice(-6).reverse();
-    return `${ctx.demoBanner()}${ctx.head("CGPA &amp; Degree Progress", "Track your performance and see how close you are to graduation.", `<a class="btn outline" href="#/whatif">${icon("calc")} What-If Calculator</a>`)}
+    return `${ctx.demoBanner()}${ctx.head("CGPA", "Your results, and how close you are to graduating.", `<a class="btn outline" href="#/whatif">${icon("calc")} What if…</a>`)}
       <div class="grid g4">
         <div class="cgpa-card"><span class="small" style="opacity:.9">Current CGPA</span><div class="row nowrap between"><div class="big num">${shown ? shown.toFixed(2) : "—"}<small>/ 4.00</small></div></div>
           <div class="row" style="margin-top:6px"><span class="small" style="opacity:.9">Overall CGPA</span>${delta ? `<span class="up">${delta > 0 ? "↑" : "↓"} ${Math.abs(delta).toFixed(2)}</span><span class="xs" style="color:rgba(255,255,255,.85)">vs last semester</span>` : ""}</div>${icon("bars", "deco")}</div>
@@ -813,6 +798,7 @@ export function install(ctx) {
         <a class="card" href="#/degree"><span class="xs">Remaining Credits</span><div class="row nowrap"><span class="itile sm orange">${icon("clock")}</span><span class="stat"><span class="v num">${rem}</span></span></div><span class="xs">To graduate</span></a>
         <a class="card" href="#/whatif"><span class="xs">Projected CGPA</span><div class="row nowrap"><span class="itile sm green">${icon("trend")}</span><span class="stat"><span class="v num">${proj ? proj.toFixed(2) : "—"}</span></span></div><span class="xs">${proj ? "If current trend continues" : "Needs 2+ semesters"}</span></a>
       </div>
+      ${semResult()}
       <div class="split mt">
         <section class="card"><div class="card-h"><h2>Semester-wise CGPA</h2><a class="see" href="#/degree">View Details ${icon("arrow", "sm")}</a></div>${rows.length ? lineChart(rows.map((r) => ({ l: r.s.replace(/(\w+)-\d\d(\d\d)/, (m, t, y) => `${t} ${y}`), v: r.cum.cgpa }))) : `<p class="small muted">Grades with a semester will show your trend here.</p>`}</section>
         <section class="card"><div class="card-h"><h2>Degree Progress</h2><a class="see" href="#/degree">View</a></div>${degreeCats(4)}<p class="small mt-s"><b>Total: ${done} / ${total} Credits</b></p></section>
@@ -832,6 +818,14 @@ export function install(ctx) {
         ${St.grades.slice().sort((a, b) => ctx.semesterKey(b.sem) - ctx.semesterKey(a.sem)).map((g) => `<tr><td class="small">${esc(g.sem || "—")}</td><td><b>${esc(g.code)}</b><div class="xs">${esc(g.title || "")}</div></td><td class="num">${g.cr}</td><td><select class="select sm" data-gr="${g.id}" aria-label="Grade for ${esc(g.code)}">${ctx.GRADES.map((x) => x.g).concat([...ctx.NON_GPA]).map((x) => `<option ${x === g.g ? "selected" : ""}>${x}</option>`).join("")}</select></td><td class="num">${ctx.NON_GPA.has(g.g) ? "—" : (ctx.gradePoint(g.g) * g.cr).toFixed(2)}</td><td><button class="btn sm icon-only ghost" data-gdel="${g.id}" aria-label="Remove ${esc(g.code)}">${icon("trash")}</button></td></tr>`).join("")}</table></div>
         <p class="xs mt-s">EWU scale (Fall 2023 onward): ${ctx.GRADES.map((x) => `${x.g} ${x.p.toFixed(2)}`).join(" · ")}. P, S, U, R, I and W don't count toward CGPA. Retakes count the latest grade.</p></section>`;
   };
+  /* The chosen semester's own result: its GPA and grades, or why there are none yet. */
+  function semResult() {
+    const St = S(), sem = St.routineSem; if (!sem) return "";
+    const G = St.grades.filter((g) => g.sem === sem), t = ctx.cgpaOf(G), name = esc(sem.replace("-", " "));
+    return `<section class="card mt"><div class="card-h"><h2>${name} result</h2>${t.cgpa ? `<b class="num res-gpa">${t.cgpa.toFixed(2)}</b>` : ""}</div>
+      ${G.length ? `<div class="res-list">${G.map((g) => `<div><b>${esc(g.code)}</b><span class="ellipsis">${esc(g.title || "")}</span><b class="res-g">${esc(g.g)}</b></div>`).join("")}</div>`
+        : `<p class="small muted">${ctx.semPhase() === "past" ? "No grades here yet. They appear after EWU publishes them and you sync." : "Grades appear here after the finals."}</p>`}</section>`;
+  }
   function degreeCats(limit = 99) {
     const D = S().degree;
     if (!D.length) return `<p class="small muted">Sync your <b>Degree Review</b> page to see credits by requirement.</p>`;
@@ -912,7 +906,7 @@ export function install(ctx) {
       const left = Math.max(0, total - done);
       body = `${status}<section class="card mt stack"><h3>When will I graduate?</h3><label class="field">Credits per semester<input class="input" id="cp-cr" type="number" step="0.5" min="1" value="${St.rules.maxCredit || 13}"></label><div id="cp-out" aria-live="polite"></div><p class="xs">${left} credits left. EWU runs Spring, Summer and Fall semesters.</p></section>`;
     }
-    return `${ctx.subHead("What-If Calculator", "", "#/grades")}<div style="max-width:760px;margin:0 auto">${ctx.seg([["semester", "Semester"], ["target", "Target CGPA"], ["credit", "Credit Planner"]], wTab, "data-wt", "fill")}<div class="mt">${body}</div></div>`;
+    return `${ctx.subHead("What-If Calculator", "", "#/grades")}<div style="max-width:760px;margin:0 auto">${ctx.seg([["semester", "Semester"], ["target", "Target CGPA"], ["credit", "Credits"]], wTab, "data-wt", "fill")}<div class="mt">${body}</div></div>`;
   };
   pages.whatif.mount = (el) => {
     $$("[data-wt]", el).forEach((b) => b.addEventListener("click", () => { wTab = b.dataset.wt; ctx.rerender(); }));
@@ -934,7 +928,7 @@ export function install(ctx) {
     if (cp) {
       const calc = () => {
         const St = S(), total = St.profile?.creditsTotal || 140, done = Math.max(ctx.cgpaOf(St.grades).earned, St.profile?.creditsDone || 0), n = Number(cp.value), sems = n ? Math.ceil(Math.max(0, total - done) / n) : 0;
-        let sem = St.routineSem || ctx.currentSemester(); const order = ["Spring", "Summer", "Fall"]; for (let i = 0; i < sems; i++) { const [t, y] = sem.split("-"); const k = order.indexOf(t); sem = k === 2 ? `Spring-${Number(y) + 1}` : `${order[k + 1]}-${y}`; }
+        let sem = ctx.planRoutine().sem || ctx.currentSemester(); const order = ["Spring", "Summer", "Fall"]; for (let i = 0; i < sems; i++) { const [t, y] = sem.split("-"); const k = order.indexOf(t); sem = k === 2 ? `Spring-${Number(y) + 1}` : `${order[k + 1]}-${y}`; }
         $("#cp-out", el).innerHTML = `<div class="alert purple"><span class="a-ic">${icon("cap")}</span><div><b>${sems} more semester${sems === 1 ? "" : "s"}</b><p>${sems ? `At ${n} credits per semester you could finish around ${esc(sem.replace("-", " "))}.` : "You've completed your required credits!"}</p></div></div>`;
       };
       cp.addEventListener("input", calc); calc();
@@ -1082,19 +1076,31 @@ export function install(ctx) {
     }).join("")}
       </svg><div class="tip" hidden></div></div><div class="legend"><span><i class="sw s1"></i>Billed</span><span><i class="sw s2"></i>Paid + waivers</span></div></section>`;
   }
+  const FEE_STATS = (rows) => `<div class="g3m">${rows.map(([ic, tone, v, l]) => `<div class="card tight fee-stat"><span class="itile sm ${tone}">${icon(ic)}</span><b class="num">${v}</b><span class="xs">${l}</span></div>`).join("")}</div>`;
+  /* One semester's money from the ledger, for semesters without deadlines on this device. */
+  function semLedger(sem) {
+    const L = S().ledger?.semesters?.find((x) => x.sem === sem), name = esc(sem.replace("-", " "));
+    if (!L) return `<div class="card">${ctx.empty("icon:wallet", `No fees for ${name}`, "Nothing is billed yet, or the ledger hasn't been synced. Choose Fees when you sync.", `<a class="btn primary" href="#/sync?parts=fees">${icon("sync")} Sync fees</a>`)}</div>`;
+    const left = Math.max(0, L.billed - L.paid - L.waiver);
+    return `<div class="grid g2"><div class="fee-hero"><span class="small">${left ? `Still due for ${name}` : `${name} is fully paid`}</span><div class="amt num">${ctx.fmtMoney(left || L.billed)}</div></div>
+      ${FEE_STATS([["receipt", "purple", ctx.fmtMoney(L.billed), "Billed"], ["check", "green", ctx.fmtMoney(L.paid), "Paid"], ["award", "blue", ctx.fmtMoney(L.waiver), "Waived"]])}</div>`;
+  }
   pages.fees = () => {
     const St = S(), P = St.payments || { schedule: [] }, sched = (P.schedule || []).slice().sort((a, b) => a.due.localeCompare(b.due));
-    if (!sched.length && St.ledger?.semesters?.length) return `${ctx.head("My Fees", "Your payments and dues, from the portal.")}${ledgerCard()}<p class="xs mt">No installment dates in this sync. Sign in to the portal from Sync to read Installment Payment.</p>`;
-    if (!sched.length) return `${ctx.head("My Fees", "Track your installments, payments and important dates.")}<div class="card">${ctx.empty("icon:wallet", "No payment info yet", "Sync your <b>Advising / Deposit Slip</b> (My Class Schedule → Print Slip) to see your fees, deadlines and late-fee steps.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync Advising Slip</a>`)}</div>`;
+    // Deadlines belong to one semester (the last slip read). For any other, show what the portal's ledger says.
+    const own = St.demo || !P.semester || !St.routineSem || (ctx.normSemester(P.semester) || P.semester) === St.routineSem;
+    if (!own) return `${ctx.head("Fees", "Billed and paid, from the portal's ledger.")}${semLedger(St.routineSem)}${ledgerCard()}`;
+    if (!sched.length && St.ledger?.semesters?.length) return `${ctx.head("Fees", "Your payments and dues, from the portal.")}${ledgerCard()}<p class="xs mt">No installment dates in this sync. Sign in to the portal from Sync to read Installment Payment.</p>`;
+    if (!sched.length) return `${ctx.head("Fees", "Track your installments, payments and important dates.")}<div class="card">${ctx.empty("icon:wallet", "No payment info yet", "Sync your <b>Advising / Deposit Slip</b> (My Class Schedule → Print Slip) to see your fees, deadlines and late-fee steps.", `<a class="btn primary" href="#/sync">${icon("sync")} Sync Advising Slip</a>`)}</div>`;
     // Installments (portal) are several regular deadlines; an advising slip has one plus late-fee steps.
     const insts = sched.filter((p) => !p.late), regular = insts.length > 1 ? { amount: insts.reduce((a, p) => a + p.amount, 0), due: insts[insts.length - 1].due } : insts[0] || sched[0];
     const paid = insts.length > 1 ? insts.filter((p) => p.paid || St.paid[p.due]).reduce((a, p) => a + p.amount, 0) : St.paid[regular.due] || regular.paid ? regular.amount : 0;
     const next = ctx.nextPayment();
-    return `${ctx.demoBanner()}${ctx.head("My Fees", "Track your installments, payments and important dates.", `<span class="pill" style="padding:8px 12px">${esc(P.semester || St.routineSem || "")}</span>`)}
+    return `${ctx.demoBanner()}${ctx.head("Fees", "Your installments and what's left to pay.")}
       <div class="grid g2"><div class="fee-hero" data-tilt><span class="small" style="opacity:.92">Total Payable This Semester</span><div class="amt num">${ctx.fmtMoney(regular.amount)}</div><a class="btn glass sm" href="#/fee">View Details ${icon("arrow")}</a></div>
-        <div class="g3m">${[["receipt", "green", ctx.fmtMoney(paid), "Paid"], ["wallet", "purple", ctx.fmtMoney(regular.amount - paid), "Remaining"], ["calendar", "blue", sched.length, "Deadlines"]].map(([ic, tone, v, l]) => `<div class="card tight row nowrap" style="flex-direction:column;align-items:flex-start;gap:8px"><span class="itile sm ${tone}">${icon(ic)}</span><b class="num">${v}</b><span class="xs">${l}</span></div>`).join("")}</div></div>
+        ${FEE_STATS([["receipt", "green", ctx.fmtMoney(paid), "Paid"], ["wallet", "purple", ctx.fmtMoney(regular.amount - paid), "Remaining"], ["calendar", "blue", sched.length, "Deadlines"]])}</div>
       ${next && ctx.daysUntil(next.due) <= 7 ? `<a class="alert red mt" href="#/fee"><span class="a-ic">${icon("alertc")}</span><div class="grow"><b>Due in ${ctx.daysUntil(next.due)} day${ctx.daysUntil(next.due) === 1 ? "" : "s"}</b><p>Pay ${ctx.fmtMoney(next.amount)} before ${ctx.fmtDate(next.due)}${next.late ? "" : " to avoid late fees"}.</p></div>${icon("chevR")}</a>` : ""}
-      <section class="card mt"><div class="card-h"><h2>Paid so far</h2><span class="pill">${Math.round((100 * paid) / Math.max(1, regular.amount))}%</span></div>${pieHtml([{ label: "Paid", value: paid, color: "#16a34a" }, { label: "Remaining", value: Math.max(0, regular.amount - paid), color: "#e5e7eb" }], { center: ctx.fmtMoney(paid), sub: "paid", fmt: ctx.fmtMoney, aria: "Paid versus remaining this semester" })}${insts.length > 1 ? barsHtml(insts.map((p) => ({ label: ctx.fmtDate(p.due).split(" ").slice(0, 2).join(" "), value: p.amount, color: p.paid || St.paid[p.due] ? "#16a34a" : undefined, title: `${p.label || "Installment"}: ${ctx.fmtMoney(p.amount)}` })), { aria: "Amount per installment", fmt: ctx.fmtMoney }) : ""}</section>
+      <section class="card mt"><div class="card-h"><h2>Paid so far</h2><span class="pill">${Math.round((100 * paid) / Math.max(1, regular.amount))}%</span></div>${pieHtml([{ label: "Paid", value: paid, color: "#16a34a" }, { label: "Remaining", value: Math.max(0, regular.amount - paid), color: "var(--surface-3)" }], { center: ctx.fmtMoney(paid), sub: "paid", fmt: ctx.fmtMoney, aria: "Paid versus remaining this semester" })}${insts.length > 1 ? barsHtml(insts.map((p) => ({ label: ctx.fmtDate(p.due).split(" ").slice(0, 2).join(" "), value: p.amount, color: p.paid || St.paid[p.due] ? "#16a34a" : undefined, title: `${p.label || "Installment"}: ${ctx.fmtMoney(p.amount)}` })), { aria: "Amount per installment", fmt: ctx.fmtMoney }) : ""}</section>
       <div class="section-h"><h2>Payment Deadlines</h2><button class="btn sm outline" id="f-hist">${icon("receipt")} Payment History</button></div>
       ${sched.map((p, i) => {
       const d = ctx.daysUntil(p.due), isPaid = !!St.paid[p.due] || !!p.paid, cur = next && next.due === p.due; return `<div class="inst ${cur ? "due" : ""}"><span class="n ${isPaid ? "ok" : ""}">${isPaid ? icon("check", "sm") : i + 1}</span>

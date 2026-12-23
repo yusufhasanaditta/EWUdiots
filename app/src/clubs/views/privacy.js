@@ -26,7 +26,7 @@ export function register(pages, kit) {
     const all = (k, v) => ready && ds.every((d) => d[k] === v);
     const vis = ready ? (VIS.find(([v]) => all("visibility", v))?.[0] || "mixed") : "members";
     const hasLinks = LINKS.some(([k]) => links()[k]), shown = ready && hasLinks && ds.every((d) => LINKS.every(([k]) => !links()[k] || d.socials?.[k] === links()[k]));
-    return `${ui.ph("Privacy &amp; Data Control", "Manage your privacy, visibility, and data preferences")}
+    return `${ui.ph("Privacy", "")}
       <section class="pv-hero"><span class="pv-shield">${icon("shield")}</span><div class="grow"><h2>Your Privacy Matters</h2><p>Control what others can see, how your data is used, and keep your account safe.</p></div><span class="pv-lock" aria-hidden="true">${icon("lock")}</span></section>
       ${ui.sec("Profile Visibility")}<p class="xs pv-sub">Who can see your profile and information · applies to all your clubs</p>
       ${!mine.length ? `<p class="small muted">Join a club to choose who sees your club profile.</p>` : !ready ? ui.skeleton(3, 52) : `<section class="card">
@@ -44,7 +44,7 @@ export function register(pages, kit) {
 
   function dataPage() {
     const u = kit.me(), google = u?.app_metadata?.provider === "google" || (u?.identities || []).some((x) => x.provider === "google");
-    return `${ui.ph("Your Data &amp; Account Control", "Access, manage, and control your personal data")}
+    return `${ui.ph("Your data", "")}
       <div class="cl-note"><span class="itile purple">${icon("database")}</span><div class="grow"><b>Your Data, Your Control</b><span class="xs">Download your data, review activity, manage connected accounts, or request account deletion at any time.</span></div></div>
       <section class="card"><button class="cl-set pv-btn" id="pv-dl"><span class="itile purple">${icon("download")}</span><span class="body"><b>Download Your Data</b><span class="xs">Get a copy of your personal data, including your profile, club memberships, activity history, and content (JSON).</span></span>${icon("chevR")}</button>
         <p class="xs" style="margin:6px 0">Data includes:</p><div class="cl-chips">${[["user", "Profile Information"], ["community", "Club Memberships"], ["chat", "Posts &amp; Comments"], ["send", "Messages (your own)"], ["calendar", "Event Registrations"], ["checksq", "Tasks &amp; Activity"]].map(([ic, l]) => `<span>${icon(ic, "sm")} ${l}</span>`).join("")}</div></section>

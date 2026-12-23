@@ -47,10 +47,12 @@ Read in this order: `CLAUDE.md` (rules, commands, release checklist), `DESIGN.md
 Stack: Vite vanilla JS + TypeScript step by step (`drop.ts`, `motion.ts`, `tide.ts`, `kicons.ts`; new modules are
 `.ts`), Capacitor Android, Supabase (Postgres + RLS + Auth + Storage + Realtime), Vercel (`app/api/*.js` serverless).
 Pages register on `ctx.pages[route]` as `() => html` plus `.mount(el)`; CSS is one file per release (`v2NN.css`,
-imported last in `main.js`, selectors prefixed with `html` to win).
+imported last in `main.js`, selectors prefixed with `html` to win; the v2.46 design system is `v246.css` and `clubs/club246.css`, prefixed `#ewu`).
 
 Feature map (verify against the code; it grows):
 - **Student app:**
+  - Semesters: `semester.ts` (which one is active, switching, per-semester sync log) and `ui-semester.js` (top-bar
+    selector every student screen follows; `ctx.liveRoutine()` for reminders, `ctx.planRoutine()` for planners).
   - Daily: Home (`ui-dash.js`: trip card for the next class, quick actions, status chips, today's route, attendance meter, payments, portal sync card, news), Routine
     (week, list and calendar; Google Calendar export; share), Deadlines, Exam planner, Focus timer, Flashcards,
     Trophy room, Notifications, Class alarms.
@@ -65,7 +67,7 @@ Feature map (verify against the code; it grows):
   polls, meetings, projects (kanban), messages, workspace, finance, sponsors, merch shop and orders, certificates,
   resources, reports, platform admin.
 - **Admin CMS:** `app/src/admin/` (command-centre look in `admin-v2.css`; Help desk inbox in `helpdesk.js` over `support_tickets` / `support_messages`).
-- **Website:** `app/index.html` + `site.js` (flap-board hero, 3D coverflow, bento with animated Kubai icons, QR tide).
+- **Website:** `app/index.html` + `landing.css` + `site.js` (route-line hero, real app screens, sync and clubs sections, FAQ); legal pages use `site.css`.
 - **APIs:** `app/api/` (calendar, cron, flowchart, news, notices, pdf, track).
 
 Write yourself a short map of what you found (routes → files) before changing code.

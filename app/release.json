@@ -1,11 +1,12 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "New Home: your next class as a trip, when to leave, today as a route, attendance meter, payments and quick actions",
-    "Portal sync card: see what changed since the last sync and re-sync just one part with a tap",
-    "Seat Watch: tap the bell on any section and get an alert when the course list shows a seat",
-    "Offered Courses shows which sections fit or clash with your classes; the Study Library has course shelves",
-    "Leave-now reminders, Bangla menus, and a fix for map directions that crashed from AB1, AB2 and AB3"
+    "A new look for the whole app: every screen, EWUdiots Clubs, the admin panel and the website",
+    "Choose a semester at the top: routine, attendance, courses, results and fees all follow it",
+    "Portal sync reads every semester since you joined, and shows what loaded and what to try again",
+    "A finished semester steps aside for the next one, and next semester never replaces your routine",
+    "Clubs: covers, categories, follow buttons, clearer events and tickets, and a members' space",
+    "Attendance and marks stay with their own semester on all your devices"
   ],
   "minVersion": "2.42.0",
   "extension": "1.8.0"

@@ -10,13 +10,13 @@ export function register(pages, kit) {
   const byId = (id) => clubs().find((c) => c.id === id);
 
   pages["club/mine"] = () => {
-    const head = kit.head("My clubs", "Clubs you belong to. Club admins add you by inviting your student ID or email, or by accepting your application.");
+    const head = kit.head("My clubs", "Every club you belong to.");
     const g = kit.gate("your clubs"); if (g) return head + g;
     const me = kit.memberships(), reqs = store.use("me:requests", api.myRequests).value || [], claims = store.use("me:claims", api.myClaims).value || [];
     return head + ui.view(me, (rows) => {
       const active = rows.filter((m) => m.status === "active"), alumni = rows.filter((m) => m.status === "alumni");
       const waiting = reqs.filter((r) => r.status === "pending"), myClaims = claims.filter((c) => c.status === "pending");
-      return `${active.length ? `<div class="cl-grid">${active.map((m) => card(m)).join("")}</div>`
+      return `${active.length ? `<div class="ck-grid wide">${active.map((m) => card(m)).join("")}</div>`
           : ui.emptyBox("community", "You're not in a club yet", "Explore EWU's clubs and apply, or ask your club's admin to invite your student ID.", `<a class="btn primary" href="#/club/explore">${icon("search")} Explore clubs</a>`)}
         ${waiting.length || myClaims.length ? `<h2 class="cl-h2">Waiting for an answer</h2><section class="card tight">${[...waiting.map((r) => [byId(r.club_id), "Request to join", r.created_at]), ...myClaims.map((c) => [byId(c.club_id), `Claim as ${c.position}`, c.created_at])]
           .map(([c, what, at]) => `<div class="lrow">${ui.logo(c, "sm")}<span class="body"><b>${esc(c?.name || "Club")}</b><span>${esc(what)} · ${ui.ago(at)}</span></span>${ui.pill("Pending", "amber")}</div>`).join("")}</section>` : ""}
@@ -25,26 +25,26 @@ export function register(pages, kit) {
   };
   const card = (m) => {
     const c = m; // my_clubs() carries the club's name, slug, colour and logo
-    return `<article class="cl-card static" style="--cc:${esc(c.color)}"><span class="cl-card-band" aria-hidden="true"></span>
-      <div class="row nowrap" style="gap:12px">${ui.logo(c)}<div class="grow min0"><b class="ellipsis cl-name">${esc(c.name)}${ui.verified(c)}</b><span class="xs">${esc(m.title || m.role_name)}${m.wing ? ` · ${esc(m.wing)} wing` : ""}</span></div></div>
-      <div class="row" style="gap:6px">${ui.rolePill(m.rank, m.role_name)}</div>
-      <div class="row" style="gap:8px;margin-top:auto"><a class="btn sm primary" href="#/club/space?c=${m.club_id}">${icon("community", "sm")} Members' space</a>
-        ${kit.canManage(m.club_id) ? `<a class="btn sm outline" href="#/club/manage?c=${m.club_id}">${icon("settings", "sm")} Manage</a>` : ""}
-        <a class="btn sm ghost" href="#/club/c?slug=${encodeURIComponent(c.slug)}">Profile</a></div></article>`;
+    return `<article class="ck-club mine">${ui.cover(c)}${ui.logo(c, "lg")}
+      <a class="ck-link" href="#/club/space?c=${m.club_id}"><b class="clamp2">${esc(c.name)}${ui.verified(c)}</b></a>
+      <span class="ck-sub">${esc(m.title || m.role_name)}${m.wing ? ` · ${esc(m.wing)} wing` : ""}</span>
+      <div class="ck-foot-row"><a class="btn sm primary" href="#/club/space?c=${m.club_id}">Open space</a>
+        ${kit.canManage(m.club_id) ? `<a class="btn sm neutral" href="#/club/manage?c=${m.club_id}">Manage</a>` : ""}
+        <a class="btn sm neutral" href="#/club/c?slug=${encodeURIComponent(c.slug)}">Profile</a></div></article>`;
   };
   pages["club/mine"].mount = (el) => kit.bindRetry(el);
 
   let tab = "regs";
   const TABS = [["regs", "Tickets & registrations"], ["tasks", "My tasks"], ["certs", "Certificates"], ["orders", "Orders"], ["following", "Following"]];
   pages["club/me"] = () => {
-    const g = kit.gate("your profile"); if (g) return kit.head("Profile & Settings", "") + g;
+    const g = kit.gate("your profile"); if (g) return kit.head("Me", "") + g;
     const want = kit.param("tab") === "tickets" ? "regs" : kit.param("tab");
     tab = TABS.some(([v]) => v === want) ? want : tab;
     const p = kit.ctx.S.profile || {}, user = kit.me();
     const mine = kit.myClubs(), resp = store.use("me:responses", api.myResponses, { ttl: 30e3 }).value || [], certsN = (store.use("me:certs", api.myCerts).value || []).length;
     const done = [!!p.name, !!p.photo, !!p.department || !!p.program, mine.length > 0, mine.some((m) => m.bio || m.skills?.length)].filter(Boolean).length, pct = Math.round((done / 5) * 100);
     const body = tab === "tasks" ? tasks() : tab === "certs" ? certs() : tab === "orders" ? orders() : tab === "following" ? following() : regs();
-    return `${kit.head("Profile & Settings", "Manage your account, privacy, and preferences")}
+    return `${kit.head("Me", "")}
       <section class="card me-head"><span class="cl-ava xl">${kit.ctx.myAvatar("lg")}</span><div class="min0"><h2>${esc(p.name || user?.user_metadata?.name || "Your name")}</h2>
           <p class="xs">${esc([p.program || p.department, p.id && `Batch ${String(p.id).slice(0, 4)}`].filter(Boolean).join(" · "))}</p></div><a class="btn outline sm" href="#/profile">${icon("edit", "sm")} Edit profile</a></section>
       <div class="cl-stats mt">${ui.stat("community", "purple", mine.length, "Clubs")}${ui.stat("calendar", "blue", resp.filter((r) => r.checked_in_at).length, "Events attended")}${ui.stat("edit", "green", resp.length, "Registrations")}${ui.stat("award", "amber", certsN, "Certificates")}</div>
@@ -71,7 +71,7 @@ export function register(pages, kit) {
   const following = () => {
     const ids = store.use("me:follows", api.follows).value || [];
     const list = clubs().filter((c) => ids.includes(c.id));
-    return list.length ? `<div class="cl-grid">${list.map((c) => ui.clubCard(c, { following: true })).join("")}</div>` : ui.emptyBox("bell", "You don't follow any clubs", "Follow clubs to see their posts in your feed.", `<a class="btn primary" href="#/club/explore">Explore</a>`);
+    return list.length ? `<div class="ck-grid">${list.map((c) => ui.clubCard(c, { following: true, follow: true })).join("")}</div>` : ui.emptyBox("bell", "You don't follow any clubs", "Follow clubs to see their posts in your feed.", `<a class="btn primary" href="#/club/explore">Explore</a>`);
   };
   pages["club/me"].mount = (el) => {
     kit.$$("[data-mt]", el).forEach((b) => b.addEventListener("click", () => { tab = b.dataset.mt; kit.go(`#/club/me?tab=${tab}`); }));

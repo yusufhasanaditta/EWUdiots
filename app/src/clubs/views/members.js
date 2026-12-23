@@ -22,8 +22,8 @@ export function register(pages, kit) {
     const club = clubE(id).value, me = membersE(id);
     const total = (me.value || []).filter((r) => r.status === "active").length;
     return `${kit.back(`#/club/space?c=${id}`, club?.short_name || club?.name || "Club")}
-      ${ui.ph("Club Members", "", `<span class="cl-disclaimer">${icon("users", "sm")} ${ui.plural(total, "Member")}</span>`)}
-      <div class="row nowrap" style="gap:8px"><div class="searchbar cl-search grow">${icon("search")}<input class="input" id="mb-q" type="search" placeholder="Search members by name, department, batch…" value="${esc(q)}" autocomplete="off"></div>${kit.can(id, "members.invite") ? `<a class="cl-sqbtn" href="#/club/manage?c=${id}&tab=invites" aria-label="Invite members" title="Invite members">${icon("userpen")}</a>` : ""}</div>
+      ${ui.ph("Members", "", `<span class="cl-disclaimer">${icon("users", "sm")} ${ui.plural(total, "Member")}</span>`)}
+      <div class="row nowrap" style="gap:8px"><div class="searchbar cl-search grow">${icon("search")}<input class="input" id="mb-q" type="search" placeholder="Name, department, batch" aria-label="Search members" value="${esc(q)}" autocomplete="off"></div>${kit.can(id, "members.invite") ? `<a class="cl-sqbtn" href="#/club/manage?c=${id}&tab=invites" aria-label="Invite members" title="Invite members">${icon("userpen")}</a>` : ""}</div>
       <nav class="cl-seg mt-s">${[["all", "All Members"], ["exec", "Executives"], ["senior", "Senior Members"], ["general", "General Members"]].map(([v, l]) => `<button data-g="${v}" aria-pressed="${grp === v}">${l}</button>`).join("")}</nav>
       ${ui.view(me, (rows) => {
         const depts = [...new Set(rows.map((r) => r.department).filter(Boolean))].sort(), batches = [...new Set(rows.map((r) => r.batch).filter(Boolean))].sort();
@@ -154,12 +154,12 @@ export function register(pages, kit) {
     const edit = kit.can(id, "settings.edit") || kit.isPlatform();
     const tabs = [["current", "Current Committee"], ["previous", "Previous & event teams"], ...(inner ? [["handover", "Handover"]] : [])];
     return `${kit.back(club ? `#/club/c?slug=${encodeURIComponent(club.slug)}` : "#/club/explore", club?.name || "Club")}
-      ${ui.ph("Executive Committee", "Meet the current team and explore past committees", `<span class="cl-disclaimer">${label}</span>`)}
+      ${ui.ph("Committee", "", `<span class="cl-disclaimer">${label}</span>`)}
       ${ui.seg(tabs, t, (v) => `#/club/committee?c=${id}&tab=${v}`)}
       ${t === "previous" ? (edit ? `<button class="btn primary mt" id="term-add">${icon("plus", "sm")} Add a past committee</button>` : "") + ui.view(te, (rows) => (rows.length ? rows.map((x) => `<section class="card mt"><div class="row between nowrap" style="gap:8px"><h2 class="min0">${esc(x.label)}</h2>${edit ? `<span class="row nowrap" style="gap:4px"><button class="btn sm ghost" data-term="${x.id}">${icon("edit", "sm")} Edit</button><button class="btn sm ghost" data-tdel="${x.id}" aria-label="Delete ${esc(x.label)}">${icon("trash", "sm")}</button></span>` : ""}</div><div class="cl-list mt-s">${(x.committee || []).map((p) => `<div class="cl-li">${ui.ava(p.name, "", "sm")}<span class="body"><b>${esc(p.name)}</b><span>${esc(p.title || p.role)}</span></span></div>`).join("")}</div></section>`).join("")
           : ui.emptyBox("clock", "No past committees yet", "When the club hands over to a new committee, the old one is kept here.")))
         : t === "handover" && inner ? handover(id)
-        : `<section class="cl-banner" style="min-height:120px;text-align:center;justify-items:center"><h2>Executive Committee</h2><h2 style="color:var(--lime)">${label}</h2><p style="opacity:.9">Lead · Collaborate · Create Impact</p></section>
+        : `<section class="cl-banner" style="min-height:120px;text-align:center;justify-items:center"><h2>Committee ${label}</h2></section>
           ${ui.view(ce, (rows) => (rows.length ? `<div class="cl-pcards mt">${rows.filter((r) => r.rank >= 2).map((r) => `<div class="cl-pcard"><span class="photo">${r.photo_url ? `<img src="${esc(r.photo_url)}" alt="" loading="lazy">` : esc(ui.initials(r.display_name))}</span>
               <b>${esc(r.display_name)}</b>${ui.rolePill(r.rank, r.title || r.role_name)}<span class="xs">${esc(r.department || "")}</span>
               <span class="soc">${Object.entries(r.socials || {}).map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(k)}">${icon(k === "linkedin" ? "linkedin" : k === "github" ? "github" : "link", "sm")}</a>`).join("")}</span></div>`).join("")}</div>`

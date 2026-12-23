@@ -68,13 +68,14 @@ export function matrixDays(m: unknown): AttDay[] {
 
 /** A course row (+ its matrix) → totals. The portal's own totals win; else they come from the days. */
 export function attCourse(row: Raw, matrix?: unknown): AttCourse | null {
-  const code = codeOf(field(row, /^course_?code$|^code$/i));
+  // Whatever the portal calls the field, a course code looks like CSE207.
+  const code = codeOf(field(row, /^course_?code$|^code$/i) ?? Object.values(row).find((v) => typeof v === "string" && /^[A-Z]{2,4}\s?\d{3}[A-Z]?$/.test(v.trim())));
   if (!code) return null;
   const days = matrixDays(matrix), m = isObj(matrix) ? matrix : {};
   const fromDays = { total: days.length, present: days.filter((d) => d.p === true).length };
-  const total = num(field(row, /^total/i) ?? field(m, /^total/i)) || fromDays.total;
-  const present = num(field(row, /^present/i) ?? field(m, /^present/i)) || fromDays.present;
-  const absent = num(field(row, /^absent/i) ?? field(m, /^absent/i)) || Math.max(0, total - present);
+  const total = num(field(row, /^total|total_?class|class(es)?_?held/i) ?? field(m, /^total/i)) || fromDays.total;
+  const present = num(field(row, /^(?!.*percent).*present/i) ?? field(m, /^(?!.*percent).*present/i)) || fromDays.present;
+  const absent = num(field(row, /^(?!.*percent).*absent/i) ?? field(m, /^(?!.*percent).*absent/i)) || Math.max(0, total - present);
   const given = field(row, /percent/i) ?? field(m, /percent/i);
   const pct = given !== undefined && num(given) > 0 ? Math.round(num(given) * 100) / 100 : total ? Math.round((10000 * present) / total) / 100 : null;
   return { code, title: str(field(row, /course_?(name|title)|^title$/i)), sec: str(field(row, /^section(_?name|_?no)?$/i)), total, present, absent, pct, days };
@@ -89,6 +90,13 @@ export function attendanceFrom(raw: unknown): AttSem[] {
     if (courses.length) out.push({ sem: semName(s.name), courses });
   }
   return out;
+}
+
+/** Semesters whose rows arrived but held no course we could recognise: [semester, the field names that came], so a
+    changed portal shows up as a message instead of an empty page. Field names only, never their values. */
+export function attendanceUnread(raw: unknown, read: AttSem[]): [string, string][] {
+  return (Array.isArray(raw) ? raw : []).filter(isObj).filter((s) => Array.isArray(s.courses) && s.courses.length && !read.some((r) => r.sem === semName(s.name)))
+    .map((s) => [semName(s.name), Object.keys((s.courses as unknown[]).find(isObj) || {}).filter((k) => k !== "matrix").slice(0, 12).join(", ")]);
 }
 
 /** Classes you can still miss and stay at min% now; or, when below, classes in a row to attend to get back to it. */

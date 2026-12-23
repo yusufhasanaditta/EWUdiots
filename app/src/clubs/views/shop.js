@@ -1,4 +1,4 @@
-/* Merch store for students, from the "Merchandise App", "Shopping Checkout" and "Order Tracking" boards:
+/* Merch store for students, from the "Merchandise App", "Shopping Checkout" and "Order" boards:
    #/club/store · #/club/product?id= · #/club/cart · #/club/checkout?c= · #/club/order?id= · #/club/orders
    No in-app payments: the buyer pays the club's bKash / Nagad / Rocket number (or cash at pickup) and types the
    transaction ID; the club's Merch Manager checks it. Prices, stock and coupons are recomputed by public.place_order.
@@ -19,7 +19,7 @@ export function register(pages, kit) {
   pages["club/store"] = () => {
     if (!api) return kit.gate("the store");
     const pe = prodE(), clubFilter = kit.param("c") || "";
-    return `${ui.ph("Club Merchandise Store", "Show your club spirit with club merchandise.")}
+    return `${ui.ph("Merch", "")}
       <div class="searchbar cl-search">${icon("search")}<input class="input" id="sh-q" type="search" placeholder="Search for t-shirts, hoodies, badges…" value="${esc(q)}" autocomplete="off"></div>
       <nav class="cl-seg mt-s">${[["all", "All"], ...Object.entries(CATEGORIES)].map(([v, l]) => `<button data-cat="${v}" aria-pressed="${cat === v}">${l}</button>`).join("")}</nav>
       ${ui.view(pe, (rows) => {
@@ -27,8 +27,8 @@ export function register(pages, kit) {
         const words = q.toLowerCase().split(/\s+/).filter(Boolean);
         const list = live.filter((p) => !upcoming(p) && (cat === "all" || p.category === cat) && (!words.length || words.every((w) => `${p.name} ${p.description} ${p.clubs?.name}`.toLowerCase().includes(w))));
         const drops = live.filter((p) => upcoming(p) || p.preorder);
-        if (!live.length) return `<section class="cl-shop-hero"><h2>Wear Your Club <em>Pride.</em></h2><p>Club hoodies, jerseys and badges, sold by the clubs themselves.</p></section>${ui.emptyBox("bag", "No merchandise yet", "When a club opens its store, its products appear here.")}`;
-        return `${!q && cat === "all" ? `<section class="cl-shop-hero"><h2>Wear Your Club <em>Pride.</em></h2><p>Merchandise from EWU's clubs. Every purchase supports club activities.</p><a class="btn white" href="#sh-grid" style="justify-self:start">Shop Now ${icon("arrow", "sm")}</a></section>
+        if (!live.length) return `<section class="cl-shop-hero"><h2>Hoodies, jerseys and badges from your clubs</h2><p>Sold by the clubs. Pick up on campus.</p></section>${ui.emptyBox("bag", "No merchandise yet", "When a club opens its store, its products appear here.")}`;
+        return `${!q && cat === "all" ? `<section class="cl-shop-hero"><h2>Hoodies, jerseys and badges from your clubs</h2><p>Sold by the clubs. Pick up on campus.</p><a class="btn white" href="#sh-grid" style="justify-self:start">Shop Now ${icon("arrow", "sm")}</a></section>
             <div class="cl-perks">${[["shield", "green", "Sold by the club"], ["users", "purple", "Supports club activities"], ["building", "blue", "Campus pickup"], ["refund", "pink", "Easy returns"]].map(([ic, t, l]) => `<div><span class="itile sm ${t}">${icon(ic)}</span>${l}</div>`).join("")}</div>` : ""}
           ${ui.sec(cat === "all" && !q ? "Featured Products" : `${ui.plural(list.length, "product")}`)}
           <div class="cl-prods" id="sh-grid">${list.map(card).join("") || `<p class="small muted">Nothing matches.</p>`}</div>
@@ -93,8 +93,8 @@ export function register(pages, kit) {
   const coupons = {};
   pages["club/cart"] = () => {
     const groups = byClub(cart.lines());
-    if (!groups.length) return ui.ph("Your Cart", "") + ui.emptyBox("cart", "Your cart is empty", "Find something you like in the store.", `<a class="btn primary" href="#/club/store">Go to the store</a>`);
-    return `${ui.ph("Your Cart", "Review your items before checkout.", `<span class="cl-disclaimer">${ui.plural(cart.count(), "item")}</span>`)}
+    if (!groups.length) return ui.ph("Cart", "") + ui.emptyBox("cart", "Your cart is empty", "Find something you like in the store.", `<a class="btn primary" href="#/club/store">Go to the store</a>`);
+    return `${ui.ph("Cart", "", `<span class="cl-disclaimer">${ui.plural(cart.count(), "item")}</span>`)}
       ${groups.map((g) => { const sel = g.lines.filter((l) => l.selected !== false), sub = subtotal(sel), cp = coupons[g.club_id], disc = cp ? Math.min(sub, cp.amount) : 0;
         return `<section class="mt">${groups.length > 1 ? `<h2 class="cl-sec" style="margin-top:0"><span style="font-size:16px">${esc(g.club_name)}</span></h2>` : ""}
           <div class="stack">${g.lines.map((l) => { const k = esc(JSON.stringify([l.product_id, l.size, l.color]));
@@ -186,7 +186,7 @@ export function register(pages, kit) {
       const open = rets.find((r) => ["requested", "approved"].includes(r.status));
       return `${kit.param("placed") ? `<section class="card" style="text-align:center"><span class="itile green" style="margin:0 auto;width:64px;height:64px">${icon("checkc")}</span><h1 style="font-size:24px;margin-top:10px">Order Placed Successfully!</h1>
           <p class="muted">Thank you for supporting ${esc(o.clubs?.name || "the club")}! 💜 You'll get a notification when your order is ready.</p></section>` : kit.back("#/club/orders", "My orders")}
-        ${ui.ph("Order Tracking", "Track your order status and pickup time.")}
+        ${ui.ph("Order", "")}
         <section class="card row" style="gap:14px;flex-wrap:wrap"><span class="img" style="width:96px;height:96px;border-radius:14px;overflow:hidden;background:var(--surface-2);display:grid;place-items:center">${o.items[0]?.image ? `<img src="${esc(o.items[0].image)}" alt="" style="width:100%;height:100%;object-fit:cover">` : icon("bag")}</span>
           <div class="grow min0"><span class="xs">Order ID</span><h2 style="font-size:20px;white-space:nowrap">#${esc(o.code)}</h2><p class="xs">${ui.dateTime(o.created_at)}</p><div class="row mt-s" style="gap:6px">${ui.st(ORDER_STATUS[o.status])}${ui.st(PAYMENT_STATUS[o.payment_status])}</div></div>
           <div class="row" style="gap:6px;flex-basis:100%"><button class="btn sm outline" id="or-inv">${icon("file", "sm")} View Invoice</button><button class="btn sm ghost" id="or-share">${icon("share", "sm")} Share</button></div></section>
@@ -248,7 +248,7 @@ export function register(pages, kit) {
   pages["club/orders"] = () => {
     const g = kit.gate("your orders"); if (g) return g;
     const oe = store.use("me:orders", api.myOrders, { ttl: 30e3 });
-    return `${ui.ph("My Orders", "Merchandise you've ordered from clubs.", `<a class="btn outline" href="#/club/store">${icon("bag")} Store</a>`)}` + ui.view(oe, (rows) => (rows.length ? `<div class="cl-list">${rows.map((o) => `<a class="cl-li" href="#/club/order?id=${o.id}"><span class="itile purple">${icon("bag")}</span>
+    return `${ui.ph("My Orders", "", `<a class="btn outline" href="#/club/store">${icon("bag")} Store</a>`)}` + ui.view(oe, (rows) => (rows.length ? `<div class="cl-list">${rows.map((o) => `<a class="cl-li" href="#/club/order?id=${o.id}"><span class="itile purple">${icon("bag")}</span>
       <span class="body"><b>#${esc(o.code)} · ${esc(o.club_name)}</b><span>${esc(o.items.map((l) => `${l.name} ×${l.qty}`).join(", "))}</span></span><span class="end"><b>${ui.money(o.total)}</b>${ui.st(ORDER_STATUS[o.status])}</span></a>`).join("")}</div>`
       : ui.emptyBox("bag", "No orders yet", "Club merchandise you buy appears here.", `<a class="btn primary" href="#/club/store">Browse the store</a>`)));
   };

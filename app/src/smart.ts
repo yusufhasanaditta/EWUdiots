@@ -1,6 +1,5 @@
 /* The rules behind the smart Home, seat watch, sync health and study shelves (pure, no DOM; tested in tests/smart.test.ts):
-   what a sync changed, how close a course is to its attendance limit, when to leave for campus, time clashes, whether
-   the next semester has begun, and how the Study Library is grouped. */
+   what a sync changed, how close a course is to its attendance limit, when to leave for campus, time clashes and how the Study Library is grouped. */
 
 type Row = { id?: string; code: string; sec?: string; days?: string; start?: string; end?: string; room?: string; lab?: boolean };
 type Block = { code: string; day: number; s: number; e: number };
@@ -108,17 +107,6 @@ export function clashesWith(blocks: Block[], mine: Block[]): string[] {
 export const seatsLeft = (sec: { seats?: number } | null | undefined): number | null => (typeof sec?.seats === "number" ? Math.max(0, sec.seats) : null);
 /** A watched section should alert when it goes from fewer seats than wanted to enough. Unknown counts never alert. */
 export const seatOpened = (last: number | null | undefined, now: number | null, target = 1): boolean => typeof last === "number" && now !== null && last < target && now >= target;
-
-/* ───────── The next semester has begun ───────── */
-/** The semester to offer as the current routine: only when the portal's own dates say yours is over and it has started. */
-export function rolloverTo(s: State, today: string): string {
-  const cur = s.semDates?.[s.routineSem || ""];
-  if (!s.routineSem || !cur?.end || cur.end >= today) return "";
-  return Object.keys(s.history || {}).filter((k) => {
-    const d = s.semDates?.[k];
-    return k !== s.routineSem && s.history?.[k]?.length && d?.start && d.start > cur.end! && d.start <= today && (!d.end || d.end >= today);
-  })[0] || "";
-}
 
 /* ───────── Study Library shelves ───────── */
 type Item = { course?: string; topic?: string };

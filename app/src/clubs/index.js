@@ -48,6 +48,7 @@ import { register as platform } from "./views/platform.js";
 import { register as tickets } from "./views/tickets.js";
 import "./clubs.css";
 import "./clubs-v2.css";
+import "./club246.css";
 
 const PREFIX = "club";
 const BOTTOM = [["club/home", "home", "Home"], ["club/explore", "community", "Clubs"], ["fab"], ["club/messages", "chat", "Messages"], ["club/more", "grid", "More"]];
@@ -191,6 +192,17 @@ export function install(ctx) {
     ui.sheet("Create", `<div class="stack" style="gap:0">${list.map(([ic, tone, t, d, href]) => `<a class="lrow" href="${href}" data-close-sheet><span class="itile ${tone}">${icon(ic)}</span><span class="body"><b>${t}</b><span>${d}</span></span>${icon("chevR", "chev")}</a>`).join("")}</div>`,
       (m) => ctx.$$("[data-close-sheet]", m).forEach((a) => a.addEventListener("click", () => ctx.closeModal())));
   }
+
+  /* Follow buttons on any club screen. The button changes at once and goes back if the server says no. */
+  addEventListener("click", async (e) => {
+    const b = e.target.closest?.("[data-follow]"); if (!b || b.disabled) return;
+    e.preventDefault();
+    if (!me()) return kit.go("#/login?from=profile");
+    const id = b.dataset.follow, on = b.getAttribute("aria-pressed") === "true"; ctx.busy(b, true);
+    try { await (on ? api.unfollow(id) : api.follow(id)); store.invalidate("me:follows", "clubs:counts", "feed:"); ctx.toast(on ? "Unfollowed" : "Following", "success", on ? "" : "Their news shows in your feed."); }
+    catch (err) { ctx.toast("Couldn't change that", "error", err.message); }
+    ctx.busy(b, false);
+  });
 
   /* ── Invites become memberships on sign-in ── */
   let claimedFor = null;
