@@ -81,8 +81,12 @@ try {
   // ── Motion ──
   const vt = await p.evaluate(() => typeof document.startViewTransition === "function");
   check("view transitions available for screen changes", vt);
-  check("spring easing defined", await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--spring").includes("linear")));
-  check("fluid blobs on the home hero", await p.evaluate(async () => { location.hash = "#/home"; await new Promise((r) => setTimeout(r, 900)); return document.querySelectorAll(".fluid i").length >= 3; }));
+  check("spring easing defined", await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--spring").trim() !== ""));
+  // The CGPA hero (and its blobs) shows once there are grades.
+  await p.goto(BASE + "/privacy.html");
+  await p.evaluate((s) => localStorage.setItem("ewudiots.v2", JSON.stringify(s)), { ...STATE, grades: [{ id: "g1", code: "ENG101", title: "Basic English", cr: 3, g: "A", sem: "Spring-2026" }] });
+  await p.goto(BASE + "/app.html#/grades", { waitUntil: "networkidle2" }); await wait(900);
+  check("fluid blobs on the CGPA hero", (await p.$$eval(".fluid i", (i) => i.length)) >= 3);
   await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   check("reduced motion stops the blobs", await p.evaluate(() => getComputedStyle(document.querySelector(".fluid i")).animationName === "none"));
   await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);

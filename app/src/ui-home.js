@@ -1,160 +1,12 @@
 /* Home dashboard, onboarding (welcome → login → role → profile), notifications, More, Profile & settings, Help, About. */
 import { CLUBS } from "./campus-data.js";
-import { tideHtml, hourglassHtml, sandLeft, fillOf } from "./tide.ts";
+import { install as installDash } from "./ui-dash.js";
 
 export function install(ctx) {
   const { pages, icon, esc, $, $$, toast, openModal, closeModal, confirmModal, busy } = ctx;
   const S = () => ctx.S;
 
-  /* ═════════════ HOME ═════════════ */
-  pages.home = () => {
-    if (S().role !== "student") return homeLite();
-    const St = S(), p = St.profile || { name: "" };
-    const nc = ctx.nextClass();
-    const now = new Date(), today = now.getDay(), nowM = now.getHours() * 60 + now.getMinutes();
-    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    // Holidays, make-up days and the semester's dates from the EWU calendar.
-    const todays = ctx.acal ? ctx.acal.classesOn(todayIso) : ctx.expand(St.routine).filter((b) => b.day === today).sort((a, b) => a.s - b.s);
-    const holidayToday = ctx.acal?.offReason(todayIso) || "";
-    const { cgpa } = ctx.cgpaOf(St.grades);
-    const shown = cgpa || p.cgpa || 0;
-    const upcoming = St.tasks.filter((t) => !t.done && new Date(t.due) > now - 864e5).sort((a, b) => new Date(a.due) - new Date(b.due)).slice(0, 3);
-    const onRoutine = new Set(ctx.activeRoutine().map((r) => r.code)); // dropped courses don't count
-    const att = Object.entries(St.attendance).filter(([c, a]) => a.held && onRoutine.has(c)).map(([c, a]) => ({ c, pct: Math.round((100 * (a.held - a.missed)) / a.held) })).sort((a, b) => a.pct - b.pct);
-    const avgAtt = att.length ? Math.round(att.reduce((s, x) => s + x.pct, 0) / att.length) : null;
-    const low = att.find((a) => a.pct < 70) || att.find((a) => a.pct < 80);
-    const courses = new Set(St.routine.map((r) => r.code)).size;
-    const str = ctx.study.streak();
-    const first = esc(ctx.firstName());
-    const TILES = [["routine", "calendar", "purple", "Routine", "View your classes"], ["planner", "listcheck", "green", "Next Semester", "Courses & faculty"], ["faculty", "users", "purple", "Faculty", "Teacher list"], ["grades", "bars", "blue", "CGPA", "Track your progress"],
-      ["map", "map", "purple", "Campus Map", "Find any room"], ["vault", "vault", "yellow", "Vault", "Notes, past papers"], ["tasks", "clipboard", "red", "Deadlines", "Assignments & exams"], ["fees", "wallet", "orange", "Fees", "Payments & installments"]];
-    /* Next semester: the newest course list, what you've picked against the credit load, one tap into the planner. */
-    const semCard = (() => {
-      const idx = ctx.C.offeredSems;
-      if (!idx) { ctx.loadOfferedIndex().then(() => { if (ctx.route() === "home") ctx.rerender(); }); return ""; }
-      const P = St.planner, x = idx.find((s) => s.sem === P.sem) || idx.find((s) => s.sem === ctx.nextSemesterGuess()) || idx[0];
-      if (!x) return "";
-      if (P.courses.length && P.sem === x.sem && !ctx.catalogOf(x.sem)) ctx.loadOffered(x.sem); // credits come from the list
-      const L = { min: St.rules.minCredit || 9, max: St.rules.maxCredit || 15 }, mine = P.sem === x.sem ? P.courses : [];
-      const cr = mine.reduce((a, c) => a + (ctx.offered()[c]?.cr || 3), 0), okLoad = cr >= L.min && cr <= L.max;
-      return `<a class="card sem-next" href="#/planner"><span class="itile green">${icon("listcheck")}</span><div class="grow min0">
-        <b>${esc(x.sem.replace("-", " "))} course list is out</b>
-        <span class="xs">${x.courses ? `${x.courses} courses · ` : ""}every section, teacher, time and room</span>
-        ${mine.length ? `<div class="sn-load">${ctx.bar((100 * cr) / L.max, okLoad ? "green" : "amber")}<span class="xs"><b>${cr}</b> credits picked · take ${L.min}–${L.max}</span></div>` : `<span class="sn-cta">Plan ${L.min}–${L.max} credits ${icon("arrow", "sm")}</span>`}</div></a>`;
-    })();
-    const prof = nc ? ctx.facName(nc.faculty) : "";
-    const ncAt = nc ? (() => { const t = new Date(); t.setSeconds(0, 0); return t.getTime() + nc.mins * 6e4; })() : 0;
-    const ncStart = nc ? (nc.live ? ncAt - (nc.e - nc.s) * 6e4 : ncAt) : 0;
-    const ncCard = nc ? `<a class="next-card${nc.live ? " is-live" : ""}" data-at="${ncAt}" data-start="${ncStart}" data-live="${nc.live ? 1 : 0}" href="#/course?c=${encodeURIComponent(nc.code)}" aria-live="polite"><span class="fluid" aria-hidden="true"><i></i><i></i><i></i></span>${nc.live ? tideHtml(fillOf(Date.now(), ncStart, ncAt), { id: "nc-tide", bubbles: 11, cls: "on-violet" }) : ""}
-        <div class="top"><span class="row" style="gap:8px">${icon("school", "sm")} ${nc.live ? "Happening now" : "Next Class"} ${icon("chevR", "sm")}</span>${nc.live ? "" : `<span class="starts">Starts in</span>`}</div>
-        <h2>${esc(nc.code)}</h2><div class="t">${esc(nc.title || (nc.lab ? "Lab session" : ""))}</div>
-        ${nc.live ? `<div class="cd"><div class="ring sm" style="--p:${Math.round(100 * (1 - nc.mins / (nc.e - nc.s)))};--rc:var(--accent);background:conic-gradient(var(--accent) calc(var(--p)*1%), rgba(255,255,255,.25) 0)"><div><b style="color:#fff">${nc.mins}</b><span style="color:#fff">min left</span></div></div></div>` :
-          `<div class="cd">${nc.mins < 1440 ? `${hourglassHtml(sandLeft(Date.now(), ncAt), { id: "nc-hg" })}<div class="cd-t"><b>${nc.mins < 60 ? nc.mins : Math.floor(nc.mins / 60)}</b><span>${nc.mins < 60 ? "min" : `h ${nc.mins % 60}m`}</span></div>` : `<b style="font-size:26px">${ctx.DAY_NAMES[nc.day]}</b><span>${ctx.fmt12(nc.s)}</span>`}</div>`}
-        <div class="meta"><span>${icon("room")} ${esc(nc.room || "TBA")}</span><span>${icon("clock")} ${ctx.fmt12(nc.s)} – ${ctx.fmt12(nc.e)}</span>${prof ? `<span>${icon("user")} ${esc(prof)}</span>` : ""}</div></a>`
-      : `<div class="next-card"><div class="top">${icon("school", "sm")} No classes yet</div><h2>Add your routine</h2><div class="t">Sync your Class Schedule to see your next class here.</div><div class="row mt"><a class="btn white sm" href="#/sync">${icon("sync")} Sync portal</a></div></div>`;
-
-    const room = nc && nc.room ? ctx.baseRoom(nc.room) : "";
-    const prev = nc ? ctx.expand(St.routine).filter((b) => b.day === nc.day && b.e <= nc.s && nc.s - b.e < 60 && b.room).sort((a, b) => b.e - a.e)[0] : null;
-    const walk = prev ? ctx.campus.walkBetween(prev.room, nc.room) : null, gap = prev ? nc.s - prev.e : 0;
-    const where = room ? ctx.campus.where(room) : null;
-    const navStrip = room && where?.block ? `<a class="nav-strip${walk && walk / 60 + 2 > gap ? " warn" : ""}" href="#/map?to=${encodeURIComponent(room)}${prev ? `&from=room:${encodeURIComponent(ctx.baseRoom(prev.room))}` : ""}"><span class="itile sm purple">${icon("map")}</span><span class="grow min0"><b>Directions to ${esc(room)}</b><span class="xs">${walk ? `${Math.max(1, Math.round(walk / 60))} min walk from ${esc(ctx.baseRoom(prev.room))}${walk / 60 + 2 > gap ? ` · only ${gap} min between classes` : ""}` : esc(ctx.campus.placeText(room))}</span></span>${icon("chevR", "sm")}</a>` : "";
-    const deadlines = `<section class="card"><div class="card-h"><h2><span class="itile sm purple">${icon("calendar")}</span>Today's Deadlines</h2><a class="see" href="#/tasks">View All</a></div>
-      ${upcoming.length ? upcoming.map((t) => ctx.taskLine(t, { compact: true })).join("") : `<p class="small muted">No deadlines coming up. <a href="#/tasks?add=1">Add one</a></p>`}</section>`;
-    const streakCard = `<a class="card tint-purple" href="#/me" style="display:flex;align-items:center;gap:12px"><span style="font-size:0">${icon("flame", "lg")}</span><div><span class="xs">Your Streak</span><div style="font-size:30px;font-weight:800;line-height:1.1">${str} <small style="font-size:14px;font-weight:600">Days</small></div><span class="xs">${str ? "Keep going!" : "Study 10 min today"}</span></div></a>`;
-    const attCard = low ? `<a class="card tint-red" href="#/course?c=${encodeURIComponent(low.c)}&tab=attendance" style="display:block"><div class="row nowrap" style="gap:8px"><span style="color:var(--error)">${icon("alert")}</span><b>Attendance Alert</b></div><p class="small muted mt-s">${esc(low.c)} Attendance</p><div class="row between"><b style="font-size:28px">${low.pct}%</b><span class="pill red">Below ${low.pct < 70 ? 70 : 80}%</span></div></a>`
-      : `<a class="card tint-green" href="#/marks" style="display:block"><div class="row nowrap" style="gap:8px"><span style="color:var(--success)">${icon("checkc")}</span><b>Attendance</b></div><p class="small muted mt-s">${avgAtt !== null ? "Average across courses" : "Track it per course"}</p><b style="font-size:28px">${avgAtt !== null ? avgAtt + "%" : "—"}</b></a>`;
-
-    const desktop = `<div class="d-only">
-      <section class="hero-banner"><span class="fluid" aria-hidden="true"><i></i><i></i><i></i></span><span class="date">${now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} ${icon("star", "sm")}</span>
-        <h1><small>${ctx.greeting()},</small>${first}!</h1><p>Small steps. Big progress.</p></section>
-      <div class="mt"><a class="ask-entry" href="#/ask"><span class="ask-orb sm" aria-hidden="true">${icon("sparkle")}</span><span class="grow"><b>Ask EWUdiots</b><span>“Where is my next class?” · “Which sections of CSE207 are left?” · “Remind me 30 min before”</span></span>${icon("arrow")}</a></div>
-      <div class="dtiles mt">${[["routine", "calendar", "purple", "Routine", "View your classes"], ["planner", "listcheck", "green", "Next Semester", "Course list & advising"], ["faculty", "users", "purple", "Faculty", "Teachers & reviews"], ["map", "map", "blue", "Campus Map", "Rooms, routes & 3D walk"], ["grades", "bars", "purple", "CGPA", "Track your progress"],
-        ["tasks", "clipboard", "red", "Deadlines", "Assignments & exams"], ["fees", "wallet", "orange", "Fees", "Payments & installments"], ["vault", "vault", "blue", "Study Library", "Notes, past papers"]]
-        .map(([id, ic, tone, t, d]) => `<a class="dtile" data-kubai-trigger href="#/${id}">${ctx.tileIcon(ic, tone)}<div class="min0"><b>${t}</b><span>${d}</span></div></a>`).join("")}</div>
-      ${semCard ? `<div class="mt">${semCard}</div>` : ""}
-      <div class="split mt">
-        <section class="card"><div class="card-h"><h2>Today's Schedule</h2><a class="see" href="#/routine">View All</a></div>${navStrip ? `<div style="margin:-4px 0 12px">${navStrip}</div>` : ""}
-          ${todays.length ? `<div class="sched">${todays.map((b) => { const live = b.s <= nowM && nowM < b.e; return `<a class="sitem ${b.e <= nowM ? "past" : ""}" href="#/course?c=${encodeURIComponent(b.code)}" style="--cc:${ctx.colorFor(b.code)}"><span class="itile sm ${ctx.toneFor(b.code)}">${icon("calendar")}</span><div class="grow min0"><span class="when">${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)}</span><b>${esc(b.code)}${b.title ? " - " + esc(b.title) : ""}${b.lab ? " (Lab)" : ""}</b><span class="xs">${esc(b.room || "TBA")}</span></div>${live ? '<span class="pill purple">Now</span>' : ""}</a>`; }).join("")}</div>`
-            : holidayToday ? `<div class="cg-off-banner"><span class="itile red">${icon("sun")}</span><div><b>${esc(ctx.acal.short(holidayToday))}</b><p class="small">University holiday: no classes today. Enjoy it!</p></div></div>`
-            : ctx.empty("mascot-reading", "No Classes Today", "Take a break or get ahead! You're all caught up.", `<a class="btn sm" href="#/focus">${icon("target")} Start a focus session</a>`)}</section>
-        <div class="stack" style="gap:16px">
-          <section class="card"><div class="card-h"><h2>Quick Stats</h2><span class="pill">${esc(St.routineSem || "This Semester")}</span></div>
-            <div class="grid g4" style="gap:10px">${[["grades", "hexagon", "purple", shown ? shown.toFixed(2) : "—", "CGPA"], ["courses", "notes", "blue", courses ? `${courses}` : "—", "Courses"], ["marks", "checkc", "green", avgAtt !== null ? `${avgAtt}%` : "—", "Attendance"], ["me", "flame", "orange", `${str} day${str === 1 ? "" : "s"}`, "Study Streak"]]
-              .map(([id, ic, tone, v, l]) => `<a class="stat-tile" href="#/${id}" style="text-decoration:none;color:inherit"><span class="itile ${tone}">${icon(ic)}</span><span class="v num">${v}</span><span class="l">${l}</span></a>`).join("")}</div></section>
-          <div class="mascot-card green"><img src="/img/mascot-thumbs.webp" alt="" width="110"><span class="scribble">“Same campus.<br>Brighter you.”${ctx.swoosh}</span></div>
-        </div>
-      </div>
-      <div class="grid g2 mt">${deadlines}<div class="grid g2">${streakCard}${attCard}</div></div>${ctx.notices.homeCard() ? `<div class="mt">${ctx.notices.homeCard()}</div>` : ""}${ctx.acal?.homeCard() || ""}${eventsCard()}</div>`;
-
-    const dueToday = St.tasks.filter((t) => !t.done && new Date(t.due).toDateString() === now.toDateString()).length;
-    const holidayStrip = holidayToday && !todays.length ? `<a class="cg-off-banner mt" href="#/calendar"><span class="itile red">${icon("sun")}</span><div><b>Today: ${esc(ctx.acal.short(holidayToday))}</b><p class="small">University holiday, no classes.</p></div></a>` : "";
-    const todayStrip = todays.length ? `<div class="today-strip" role="list" aria-label="Today's classes">${todays.map((b) => { const live = b.s <= nowM && nowM < b.e, past = b.e <= nowM;
-      return `<a role="listitem" class="tchip${live ? " live" : ""}${past ? " past" : ""}" href="#/course?c=${encodeURIComponent(b.code)}" style="--cc:${ctx.colorFor(b.code)}"><span class="tt">${ctx.fmtShort(b.s)}</span><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span class="tr">${live ? "Now" : esc(ctx.baseRoom(b.room) || "TBA")}</span></a>`; }).join("")}</div>` : "";
-    // Classes that ended today and aren't marked yet: one tap for Present / Absent, and a note on what was covered.
-    const marksOf = (c) => St.attendance[c]?.marks || {};
-    const ended = holidayToday ? [] : todays.filter((b) => b.e <= nowM && b.start);
-    const pend = ended.filter((b) => !marksOf(b.code)[`${todayIso}|${b.start}`]);
-    const pendCard = ended.length ? `<section class="card att-pend">${ended.map((b) => { const key = `${todayIso}|${b.start}`, v = marksOf(b.code)[key], note = (St.classNotes || {})[`${b.code}|${key}`];
-        return `<div class="lrow"><span class="itile sm ${v === "p" ? "green" : v === "a" ? "red" : "orange"}">${icon(v ? (v === "p" ? "checkc" : "x") : "clock")}</span><span class="body"><b>${esc(b.code)}${b.lab ? " Lab" : ""} · ${ctx.fmt12(b.s)}</b><span class="ellipsis">${note ? `${icon("notes", "sm")} ${esc(note)}` : v ? (v === "p" ? "Present" : "Absent") : "Were you there?"}</span></span>
-          <span class="row nowrap" style="gap:6px">${v ? "" : `<button class="btn sm primary" data-am="${esc(b.code)}" data-k="${key}" data-v="p" aria-label="Present in ${esc(b.code)}">${icon("check", "sm")}</button><button class="btn sm danger-soft" data-am="${esc(b.code)}" data-k="${key}" data-v="a" aria-label="Absent from ${esc(b.code)}">${icon("x", "sm")}</button>`}
-          <button class="btn sm ghost" data-cn="${esc(b.code)}" data-k="${key}" aria-label="Note what ${esc(b.code)} covered">${icon("edit", "sm")}</button></span></div>`; }).join("")}</section>` : "";
-    const sec = (ic, tone, title, sub, body, link = "") => (body ? `<section class="h-sec"><div class="h-sh"><span class="itile sm ${tone}">${icon(ic)}</span><div class="grow min0"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ""}</div>${link}</div>${body}</section>` : "");
-    const campusBits = `${ctx.notices.homeCard() || ""}${ctx.acal?.homeCard() || ""}${eventsCard()}`;
-    const mobile = `<div class="m-only">
-      <div class="m-hello">${ctx.myAvatar("", "a", 'href="#/profile" aria-label="Your profile"')}
-        <div class="grow min0"><p class="hi">${ctx.greeting()}</p><h1 class="ellipsis">${first}</h1></div>
-        <a class="streak-chip" href="#/me" aria-label="${str} day study streak">${icon("flame", "sm")}<b>${str}</b></a></div>
-      <div class="m-summary">${[[todays.length ? `${todays.filter((b) => b.e > nowM).length}` : "0", todays.length === 1 ? "class today" : "classes today", "#/routine"], [dueToday, "due today", "#/tasks"], [shown ? shown.toFixed(2) : "—", "CGPA", "#/grades"]]
-        .map(([v, l, h]) => `<a href="${h}"><b class="num">${v}</b><span>${l}</span></a>`).join("")}</div>
-      ${sec("school", "purple", "Right now", nc ? (nc.live ? "Class in progress" : "Your next class") : "", `${ncCard}${holidayStrip}${todayStrip}${navStrip}`)}
-      ${sec("checksq", pend.length ? "orange" : "green", "Today's attendance", pend.length ? `${pend.length} class${pend.length === 1 ? "" : "es"} to mark · add a note on what you covered` : "All marked · tap the pen to note what you covered", pendCard)}
-      ${sec("listcheck", "green", "Next semester", "Pick your courses for advising", semCard)}
-      ${sec("grid", "blue", "Quick access", "", `<div class="qgrid">${TILES.map(([id, ic, tone, t]) => `<a class="qtile" data-kubai-trigger href="#/${id}">${ctx.tileIcon(ic, tone)}${t}</a>`).join("")}</div>`)}
-      ${sec("clipboard", "red", "Due soon", "", deadlines, `<a class="see" href="#/tasks">All</a>`)}
-      ${sec("flame", "orange", "Your progress", "", `<div class="g2m">${streakCard}${attCard}</div>`)}
-      ${sec("megaphone", "pink", "On campus", "Notices, calendar and events", campusBits)}
-      <div class="h-sec"><a class="ask-entry" href="#/ask"><span class="ask-orb sm" aria-hidden="true">${icon("sparkle")}</span><span class="grow"><b>Ask EWUdiots</b><span>“Where is my next class?” · “Remind me 30 min before”</span></span>${icon("arrow")}</a></div></div>`;
-    const b = ctx.content.banner();
-    const banner = b ? `<div class="alert ${b.tone || "purple"} admin-banner fx-rise${String(b.image || "").startsWith("https://") ? " has-img" : ""}">${String(b.image || "").startsWith("https://") ? `<img class="bn-img" src="${esc(b.image)}" alt="" loading="lazy">` : ""}<span class="a-ic">${icon(b.tone === "red" ? "alert" : "megaphone")}</span><div class="grow"><b>${esc(b.title || "From the EWUdiots team")}</b><p>${esc(b.text)}</p></div>${b.link ? `<a class="btn sm" href="${esc(b.link)}" ${/^https:/.test(b.link) ? 'target="_blank" rel="noopener"' : ""}>${esc(b.cta || "Open")}</a>` : ""}</div>` : "";
-    const up = ctx.C.update ? (ctx.native.isNative
-      ? `<a class="alert green update-card" href="${esc(ctx.C.update.url)}" data-update target="_blank" rel="noopener"><span class="a-ic">${icon("download")}</span><div class="grow"><b>Update available: EWUdiots ${esc(ctx.C.update.version)}</b><p>Tap to update. Your data stays.</p></div>${icon("chevR")}</a>`
-      : `<div class="alert green update-card" id="home-upd-web" style="cursor:pointer;" role="button" tabindex="0"><span class="a-ic">${icon("download")}</span><div class="grow"><b>Update available: EWUdiots ${esc(ctx.C.update.version)}</b><p>Click here to refresh and load the latest updates.</p></div><button class="btn sm primary" id="home-upd-refresh">${icon("reset", "sm")} Refresh</button></div>`) : "";
-    const verify = needsVerify() ? `<a class="alert green fx-rise" href="#/profile?verify=1"><span class="a-ic">${icon("shield")}</span><div class="grow"><b>Verify your student account</b><p>Scan your EWU ID card once to get the verified badge.</p></div>${icon("chevR")}</a>` : "";
-    return `${up}${banner}${verify}${ctx.demoBanner()}${mobile}${desktop}${ctx.community.homeNews()}`;
-  };
-  // Home: live countdown to the next class (ticks every second), attendance buttons and class notes.
-  let cdTimer = 0;
-  pages.home.mount = (el) => {
-    const webUpd = $("#home-upd-web", el);
-    if (webUpd) {
-      webUpd.addEventListener("click", () => location.reload());
-      webUpd.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); location.reload(); } });
-    }
-    clearInterval(cdTimer);
-    const card = $(".m-only .next-card[data-at], .next-card[data-at]", el);
-    if (card) {
-      const at = Number(card.dataset.at), start = Number(card.dataset.start), live = card.dataset.live === "1", cd = $(".cd", card);
-      const cdt = $(".cd-t", card), glass = $("#nc-hg", card), tide = $("#nc-tide", card);
-      const tick = () => {
-        if (!document.body.contains(card)) return clearInterval(cdTimer);
-        const now = Date.now(), left = Math.max(0, Math.round((at - now) / 1000));
-        if (!left) { clearInterval(cdTimer); return ctx.rerender(); }
-        const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60, two = (n) => String(n).padStart(2, "0");
-        if (live) { if (tide) tide.style.setProperty("--fill", fillOf(now, start, at).toFixed(4)); return; }
-        const text = `<b class="countdown">${h ? `${h}:${two(m)}` : m}:${two(s)}</b><span>${h ? "hours" : "min"} left</span>`;
-        if (cdt) cdt.innerHTML = text; else if (cd) cd.innerHTML = text;
-        if (glass) {
-          const sand = sandLeft(now, start); // the top bulb empties over the last hour before class
-          glass.style.setProperty("--sand", sand.toFixed(4));
-          glass.classList.toggle("is-flowing", sand > 0 && sand < 1);
-          card.classList.toggle("is-soon", left <= 300); // last five minutes: the card pulses
-        }
-      };
-      if (live || at - Date.now() < 864e5) { tick(); cdTimer = setInterval(tick, 1000); }
-    }
-    $$("[data-am]", el).forEach((b) => b.addEventListener("click", () => ctx.attendance.mark(b.dataset.am, b.dataset.k, b.dataset.v)));
-    $$("[data-cn]", el).forEach((b) => b.addEventListener("click", () => classNote(b.dataset.cn, b.dataset.k)));
-  };
+  /* ═════════════ HOME (the student dashboard is in ui-dash.js) ═════════════ */
   /* What was covered in one class: kept per class (course + date + start) and shown on Home and the course page. */
   function classNote(code, key) {
     const id = `${code}|${key}`, notes = (S().classNotes = S().classNotes || {});
@@ -235,7 +87,7 @@ export function install(ctx) {
     const rk = { faculty: "f", alumni: "a" }[role] || "s", p = S().profile || {};
     const GROUPS = [
       ["Teaching", [["teach", "briefcase", "purple", "Teaching hub", "Office hours, consultations", "f"]]], ["Alumni", [["alumhub", "cap", "green", "Alumni hub", "Mentoring and openings", "a"]]],
-      ["Academics", [["office", "clock", "teal", "Office hours", "Book a consultation", "s"], ["coursegroups", "community", "purple", "Course Groups", "Classmates & section chats", "s"], ["seatradar", "radar", "teal", "Live Seat Radar", "Real-time seat alerts", "s"], ["targeter", "trophy", "yellow", "CGPA & Waiver Targeter", "Reverse CGPA calculator", "s"], ["alarms", "bell", "pink", "Class Alarms", "Warn me before class", "s"], ["courses", "book", "teal", "My Courses", "Course hubs and notes", "s"], ["planner", "calcheck", "green", "Advising Planner", "Plan your next semester", "s"], ["marks", "notes", "blue", "Marks Estimator", "Predict your grades", "s"],
+      ["Academics", [["office", "clock", "teal", "Office hours", "Book a consultation", "s"], ["coursegroups", "community", "purple", "Course Groups", "Classmates & section chats", "s"], ["seatradar", "bell", "teal", "Seat Watch", "Alert when a seat opens", "s"], ["targeter", "trophy", "yellow", "CGPA & Waiver Targeter", "Reverse CGPA calculator", "s"], ["alarms", "bell", "pink", "Class Alarms", "Warn me before class", "s"], ["courses", "book", "teal", "My Courses", "Course hubs and notes", "s"], ["planner", "calcheck", "green", "Advising Planner", "Plan your next semester", "s"], ["marks", "notes", "blue", "Marks Estimator", "Predict your grades", "s"],
         ["degree", "cap", "yellow", "Degree Progress", "Credits by requirement", "s"], ["insights", "chart", "purple", "Analytics", "CGPA trend and charts", "s"], ["scholarship", "trophy", "orange", "Scholarships", "What CGPA you need", "s"], ["exams", "exam", "orange", "Exam Planner", "Revision plan for exams", "s"], ["fees", "receipt", "red", "Fees & Deadlines", "Track payments and tasks", "s"], ["sync", "sync", "teal", "Sync Portal", "Import from the EWU portal", "s"], ["classroom", "school", "green", "Google Classroom", "Materials and assignments", "s"]]],
       ["Study", [["focus", "target", "pink", "Focus Quest", "Pomodoro, streaks and XP", "sf"], ["cards", "cards", "pink", "Flashcards", "Spaced repetition decks", "sf"], ["vault", "vault", "blue", "Study Library", "Notes, past papers, slides", "sfa"], ["me", "award", "purple", "Achievements", "View your badges and stats", "sf"]]],
       ["Campus", [["map", "map", "purple", "Campus Map", "Find rooms, walk in 3D", "sfa"], ["rooms", "building", "purple", "Free Rooms", "Find empty classrooms", "sfa"], ["idcard", "user", "teal", "My ID Card", "Your 3D student pass", "s"], ["faculty", "users", "purple", "Faculty & Reviews", "Contacts and ratings", "sfa"], ["offices", "building", "orange", "Offices & Officers", "Proctor, Deans, Registrar", "sfa"], ["cover", "file", "green", "Cover Page", "Assignment cover PDF", "sa"]]],
@@ -309,6 +161,7 @@ export function install(ctx) {
       <h2 class="mt-l" style="margin-bottom:10px">App Preferences</h2>
       <section class="card settings-list">
         ${row("pf-theme", "theme", "Theme", "Light, dark or match your device", { auto: "System", light: "Light", dark: "Dark" }[St.theme])}
+        ${row("pf-lang", "globe", "Language", "For the menus and Home", St.settings.lang === "bn" ? "বাংলা" : "English")}
         <div class="lrow"><span class="itile purple">${icon("globe")}</span><span class="body"><b>Language</b><span>বাংলা coming soon</span></span><span class="small muted">English</span></div>
         <div class="lrow"><span class="itile purple">${icon("bell")}</span><span class="body"><b>Notifications</b><span>Classes, deadlines and payments</span></span><label class="switch"><input type="checkbox" id="set-notify" ${St.settings.notify ? "checked" : ""} aria-label="Notifications"></label></div>
         <a class="lrow" href="#/alarms"><span class="itile purple">${icon("clock")}</span><span class="body"><b>Class alarms</b><span>${St.settings.alarms.on ? St.settings.alarms.offsets.map(ctx.fmtBefore).join(", ") + " before each class" : "Off"}</span></span>${icon("chevR", "chev")}</a>
@@ -324,6 +177,7 @@ export function install(ctx) {
   };
   /* Signed-in students who haven't verified with their ID card yet see this on Home and Profile. */
   const needsVerify = () => { const u = ctx.C.user; return Boolean(u && ctx.cloud.roleOf(u) === "student" && !ctx.cloud.cardVerified(u)); };
+  installDash(ctx, { homeLite, eventsCard, classNote, needsVerify });
   const verifyNudge = (id) => needsVerify() ? `<section class="card mt verify-nudge row nowrap"><span class="itile green">${icon("shield")}</span><div class="grow min0"><b>Verify your student account</b><p class="small muted">Scan both sides of your EWU ID card to get the verified badge. Takes a minute.</p></div><button class="btn primary sm" id="${id}">${icon("scan", "sm")} Verify</button></section>` : "";
   /* Profile header: photo (tap to change), name, role, and how complete the profile is. */
   const ABOUT = [["headline", "Headline", "text", "CSE student · competitive programmer", 80], ["bio", "About me", "area", "A few lines about you, what you're into and what you're looking for.", 500],
@@ -439,6 +293,8 @@ export function install(ctx) {
       <div class="privacy" style="margin:0">${icon("shield")}<div><b>What we never read</b><p>Your portal password, NID, phone, address, date of birth, blood group and portal photo are never read from the portal. A profile photo or phone number is stored only if you add it yourself.</p></div></div>
       <p class="small">Your routine, grades, fees and notes are stored on this device${ctx.C.user ? " and in your private, encrypted cloud backup that only you can access" : ""}. Reviews are anonymous.</p>
       <div class="row"><a class="btn sm" href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a><a class="btn sm" href="/terms.html" target="_blank" rel="noopener">Terms</a></div></div>`));
+    on("#pf-lang", "click", () => openModal(ctx.modalHead("Language") + `<div class="stack" style="gap:0">${[["en", "English", "Everything in English"], ["bn", "বাংলা", "Menus and Home in Bangla; portal data stays as it is"]].map(([v, l, d]) => `<button class="lrow" data-lg="${v}"><span class="itile purple">${icon("globe")}</span><span class="body"><b>${l}</b><span>${d}</span></span>${(S().settings.lang || "en") === v ? icon("check") : ""}</button>`).join("")}</div>`,
+      (m) => $("[data-lg]", m).forEach((b) => b.addEventListener("click", () => { S().settings.lang = b.dataset.lg; ctx.save({ silent: true }); closeModal(); ctx.rerender(); }))));
     on("#pf-theme", "click", () => openModal(ctx.modalHead("Theme") + `<div class="stack" style="gap:0">${[["auto", "System", "Match your device"], ["light", "Light", "Bright and clean"], ["dark", "Dark", "Easy on the eyes at night"]].map(([v, l, d]) => `<button class="lrow" data-th="${v}"><span class="itile purple">${icon(v === "dark" ? "moon" : v === "light" ? "sun" : "theme")}</span><span class="body"><b>${l}</b><span>${d}</span></span>${S().theme === v ? icon("check") : ""}</button>`).join("")}</div>`,
       (m) => $$("[data-th]", m).forEach((b) => b.addEventListener("click", () => { S().theme = b.dataset.th; ctx.save({ silent: true }); ctx.applyTheme(); closeModal(); ctx.rerender(); }))));
     on("#set-notify", "change", async (e) => { if (e.target.checked) { if (!(await ctx.enableNotifications())) e.target.checked = false; } else { S().settings.notify = false; ctx.save(); toast("Reminders off", "info"); } });

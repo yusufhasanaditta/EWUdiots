@@ -29,6 +29,9 @@ import "./v238.css";
 import "./v239.css";
 import "./v243.css";
 import "./v244.css";
+import "./v245.css";
+import { label } from "./lang.ts";
+import { leaveBy, seatsLeft, seatOpened } from "./smart.ts";
 import { start as startDropdowns } from "./dropdown.js";
 import { parsePortalText, mergeParsed, offeredToPlanner, currentSemester, normSemester, semesterKey } from "./parser.js";
 import { toPlanner, courseChanges } from "./offered.js";
@@ -86,7 +89,7 @@ const blank = () => ({
   profile: null, routine: [], routineSem: "", dropped: [], grades: [], tasks: [], attendance: {}, marks: {},
   faculty: {}, payments: { schedule: [], fees: {} }, degree: [], rules: {}, recommended: [],
   planner: { courses: [], pins: {}, offered: null, offeredSem: "", filters: { noEarly: false, hideFull: true, daysOff: [], gapPref: "any", fac: "all" }, saved: [], facPref: {} },
-  localReviews: {}, theme: "auto", cover: {}, settings: { remindMin: 10, notify: false, alarms: { on: true, offsets: [10], perCourse: {}, ring: true } }, demo: false, lastSync: null, updatedAt: 0,
+  localReviews: {}, theme: "auto", cover: {}, settings: { remindMin: 10, notify: false, alarms: { on: true, offsets: [10], perCourse: {}, ring: true } }, demo: false, lastSync: null, syncAt: {}, syncLog: null, updatedAt: 0,
   role: "student", onboarded: false, bookmarks: { rooms: [], files: [] }, paid: {}, plans: { whatif: [], marks: {} }, log: [], read: {},
   campus: { rooms: [], from: "E1" }, idcard: null, seatRadar: [], exchangeListings: [],
   study: studyDefaults()
@@ -131,7 +134,7 @@ const PORTAL_OFFERED = "ewudiots.offered.portal";
 const portalOffered = () => { try { const j = JSON.parse(localStorage.getItem(PORTAL_OFFERED) || "null"); return j?.sem && j.courses?.length ? j : null; } catch { return null; } };
 function savePortalOffered(list) {
   try { localStorage.setItem(PORTAL_OFFERED, JSON.stringify(list)); } catch (e) { console.warn("Couldn't keep the offered courses on this device", e); return; }
-  catalogIdx = null; delete catalogP[list.sem]; delete catalog[list.sem]; loadOffered(list.sem);
+  catalogIdx = null; delete catalogP[list.sem]; delete catalog[list.sem]; loadOffered(list.sem).then(checkSeatRadar);
 }
 const loadOfferedIndex = () => (catalogIdx = catalogIdx || Promise.all([
   fetch("/data/offered/index.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
@@ -192,7 +195,9 @@ function watchPlanned(sem) {
   }
   save({ silent: true });
 }
-setInterval(() => { if (document.visibilityState !== "visible") return; catalogIdx = null; for (const k of Object.keys(catalogP)) delete catalogP[k]; if (S.planner.sem) loadOffered(S.planner.sem); }, 30 * 60e3);
+/* Drop the cached lists and fetch the newest ones. */
+function refreshOffered() { catalogIdx = null; for (const k of Object.keys(catalogP)) delete catalogP[k]; return S.planner.sem ? loadOffered(S.planner.sem) : Promise.resolve(null); }
+setInterval(() => { if (document.visibilityState === "visible") refreshOffered(); }, 30 * 60e3);
 /* Official faculty directory, from EWU's public profile pages (scripts/scrape-faculty.mjs), plus every teacher's initials
    in the newest offered-course list (marked as teaching that semester, C.facultySem). Loaded on first use. */
 const loadDirectory = () => (dirP = dirP || Promise.all([
@@ -412,6 +417,7 @@ const NAV = [
   { id: "me", label: "Trophy Room", icon: "award", roles: "sf" },
   { id: "more", label: "More", icon: "more", roles: "sfa" }
 ];
+const tr = (en) => label(en, S.settings.lang); // menus and Home in the chosen language
 const roleKey = () => ({ faculty: "f", alumni: "a" }[S.role] || "s");
 const navFor = () => NAV.filter((n) => n.roles.includes(roleKey()) && (!n.feature || content.feature(n.feature)));
 // Pages an admin switched off (Settings → Features) are closed for everyone.
@@ -429,13 +435,13 @@ function renderNav(route) {
   clubs?.leave();
   const active = SUB[route] || route;
   const dueSoon = S.tasks.filter((t) => !t.done && new Date(t.due) - Date.now() < 3 * 864e5 && new Date(t.due) > Date.now()).length;
-  $("#side-nav").innerHTML = navFor().map((n) => `<a href="#/${n.id}" ${active === n.id ? 'aria-current="page"' : ""}>${icon(n.icon)}<span>${n.label}</span>${n.id === "tasks" && dueSoon ? `<span class="badge-n">${dueSoon}</span>` : ""}${n.id === "notices" && notices?.unseenCount() ? `<span class="badge-n">${notices.unseenCount()}</span>` : ""}</a>`).join("");
+  $("#side-nav").innerHTML = navFor().map((n) => `<a href="#/${n.id}" ${active === n.id ? 'aria-current="page"' : ""}>${icon(n.icon)}<span>${tr(n.label)}</span>${n.id === "tasks" && dueSoon ? `<span class="badge-n">${dueSoon}</span>` : ""}${n.id === "notices" && notices?.unseenCount() ? `<span class="badge-n">${notices.unseenCount()}</span>` : ""}</a>`).join("");
   const B = S.role === "student" ? [["home", "home", "Home"], ["routine", "calendar", "Routine"], ["fab"], ["grades", "bars", "CGPA"], ["more", "grid", "More"]]
     : S.role === "faculty" ? [["home", "home", "Home"], ["teach", "briefcase", "Teaching"], ["fab"], ["blog", "notes", "Blog"], ["more", "grid", "More"]]
       : [["home", "home", "Home"], ["alumhub", "cap", "Hub"], ["fab"], ["jobs", "briefcase", "Jobs"], ["more", "grid", "More"]];
   $("#bottom-nav").innerHTML = B.map(([id, ic, l]) => id === "fab"
     ? `<button class="fab" id="fab" type="button" aria-label="Quick add"><span class="fab-btn">${icon("plus")}</span></button>`
-    : `<a href="#/${id}" ${active === id || (id === "more" && !B.some((b) => b[0] === active)) ? 'aria-current="page"' : ""}>${icon(ic)}<span>${l}</span></a>`).join("");
+    : `<a href="#/${id}" ${active === id || (id === "more" && !B.some((b) => b[0] === active)) ? 'aria-current="page"' : ""}>${icon(ic)}<span>${tr(l)}</span></a>`).join("");
   $("#fab").addEventListener("click", quickAdd);
   motion.nav();
 }
@@ -568,7 +574,7 @@ function route({ animate = false } = {}) {
   const paint = () => {
     if (seq !== paintSeq) return;
     let html, ok = true; try { html = pages[id](); } catch (e) { html = crashed(e); ok = false; }
-    target.innerHTML = `<div class="${changed && !viewTx ? "page-in" : ""}" data-page="${id}">${html}</div>`;
+    target.innerHTML = `<div class="${changed ? "page-first" : ""}${changed && !viewTx ? " page-in" : ""}" data-page="${id}">${html}</div>`;
     if (!ok) { target.querySelector("[data-reload]")?.addEventListener("click", () => location.reload()); return; }
     try { (pages[id].mount || (() => { }))(target); } catch (e) { console.error(e); }
     motion.enhance(target, id, changed);
@@ -728,12 +734,24 @@ function scheduleReminders() {
       for (const b of acal.classesOn(key)) if (b.start && !gone.has(b.code) && !S.attendance[b.code]?.marks?.[`${key}|${b.start}`])
         items.push({ key: `att|${b.code}|${key}|${b.start}`, title: `How was ${b.code}?`, body: "Mark your attendance and note what you covered.", at: new Date(new Date(key + "T00:00:00").getTime() + (b.e + 5) * 6e4) });
     }
+    items.push(...leaveItems());
     const t = S.study?.timer;
     if (t?.endAt) items.push({ key: "focus" + t.endAt, title: t.kind === "focus" ? "Focus session done" : "Break's over", body: t.kind === "focus" ? "Nice work. Take a short break." : "Start your next focus session.", at: new Date(t.endAt) });
     // With the EWU calendar known, class alarms are dated (no alarm on Durga Puja or after the last class); else weekly.
     const dated = acal?.ready() ? upcomingAlarms(400, 21) : null;
     await native.scheduleAll({ classes: dated ? [] : expand(activeRoutine()).map((c) => ({ ...c, offsets: alarmsFor(c.code) })).filter((c) => c.offsets.length), classAt: dated || [], items }).catch(() => {});
   }, 800);
+}
+/* "Leave now" for the first class of each day this week, from your travel time (Class alarms → Leave-now reminder). */
+function leaveItems() {
+  const travel = Number(S.settings.travelMin) || 0, out = [], gone = droppedCodes(); if (!travel) return out;
+  for (let k = 0; k < 7; k++) {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const b = (acal ? acal.classesOn(day) : expand(activeRoutine()).filter((x) => x.day === d.getDay()).sort((x, y) => x.s - y.s)).find((x) => !gone.has(x.code)), m = b ? leaveBy(b.s, travel) : null;
+    if (m !== null) out.push({ key: `leave|${day}`, title: `Time to leave for ${b.code}`, body: `Class at ${fmt12(b.s)}${b.room ? ` in ${baseRoom(b.room)}` : ""}, about ${travel} min away.`, at: new Date(d.getTime() + m * 6e4) });
+  }
+  return out;
 }
 const fmtBefore = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? "" : "s"}` : m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 function alarmsFor(code) { const a = S.settings.alarms; if (!a.on) return []; return [...new Set(a.perCourse[code] || a.offsets)].sort((x, y) => y - x); }
@@ -786,6 +804,8 @@ setInterval(() => {
     const late = now - a.at.getTime();
     if (late >= 0 && late < 90e3 && fire(`al${a.code}${a.day}${a.s}${a.off}${a.at.toDateString()}`, `⏰ ${a.code} starts in ${fmtBefore(a.off)}`, [a.title, a.room].filter(Boolean).join(" · ")) && document.visibilityState === "visible" && !modalOpen()) ringAlarm(a, a.off);
   }
+  // Phones get this from the system (scheduleReminders); in a browser it shows while the app is open.
+  if (!native.isNative) for (const x of leaveItems()) { const late = now - x.at.getTime(); if (late >= 0 && late < 90e3 && fire(x.key, x.title, x.body)) toast(x.title, "info", x.body); }
   if (webNote) S.tasks.filter((t) => !t.done).forEach((t) => { const ms = new Date(t.due) - now; if (ms > 0 && ms < 36e5) fire(t.id + "h", `Due in 1 hour: ${t.title}`, t.course); else if (ms > 0 && ms < 864e5) fire(t.id + "d", `Due tomorrow: ${t.title}`, t.course); });
 }, 20000);
 // Alarms whose time passed in the last 90 s (upcomingAlarms only looks forward).
@@ -883,44 +903,46 @@ async function restoreOrBackup(user) {
   rerender();
 }
 
-async function checkSeatRadar() {
-  if (!S.seatRadar || !S.seatRadar.length) return;
-  const sem = S.planner?.sem || S.planner?.offeredSem || (await plannerSem().catch(() => ""));
-  if (!sem) return;
-  await loadOffered(sem).catch(() => {});
-  const O = offered();
-  if (!O || !Object.keys(O).length) return;
-
-  let triggered = false;
-  for (const item of S.seatRadar) {
-    const course = O[item.code];
-    if (!course) continue;
-    const sec = (course.sections || []).find((s) => String(s.sec).trim() === String(item.sec).trim());
-    if (!sec) continue;
-    const currentSeats = Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0));
-    if (item.notify !== false && (item.lastSeats || 0) < (item.targetSeats || 1) && currentSeats >= (item.targetSeats || 1)) {
-      triggered = true;
-      const title = `🚨 Seat Alert: ${item.code} Sec ${item.sec}!`;
-      const body = `${currentSeats} seat${currentSeats > 1 ? "s" : ""} opened up (${currentSeats}/${sec.capacity}). Tap to register on portal!`;
-      toast(title, "success", body);
-      logEvent("Seat Radar", "seat_opened", "green", title, body, "#/seatradar");
-      if ("Notification" in window && Notification.permission === "granted") {
-        try { new Notification(title, { body, icon: "/icons/icon-192.png", tag: `seat-${item.code}-${item.sec}` }); } catch { /* ignore */ }
-      }
-      native.notifyNow?.(title, body, "#/seatradar");
-    }
-    item.lastSeats = currentSeats;
-    item.capacity = sec.capacity || item.capacity || 35;
-    item.faculty = sec.faculty || item.faculty || "";
-    item.room = sec.room || item.room || "";
-    item.lastChecked = Date.now();
+/* ───────────── Seat watch ─────────────
+   Seats come from the newest offered-course list: your own portal sync, or the shared list that refreshes every 30
+   minutes. So an alert is as fresh as that list; the app never polls the portal behind your back. */
+/* The watched section in the list it was picked from: { course, sec } (either may be undefined). */
+function radarSection(item) {
+  const O = S.demo || !item.sem || item.sem === S.planner.sem ? offered() : catalog[item.sem]?.planner || {}, course = O[item.code];
+  return { course, sec: course?.sections?.find((s) => String(s.sec).trim() === String(item.sec).trim()) };
+}
+/* Watch or stop watching a section. Returns true when it's now watched. */
+function watchSeat(code, sec, sem = S.planner.sem || "") {
+  const same = (x) => x.code === code && String(x.sec) === String(sec) && (!x.sem || !sem || x.sem === sem), had = S.seatRadar.some(same);
+  if (had) { S.seatRadar = S.seatRadar.filter((x) => !same(x)); toast(`Stopped watching ${code} Sec ${sec}`, "info"); }
+  else {
+    const item = { code, sec, sem, targetSeats: 1, addedAt: Date.now() }, { course, sec: x } = radarSection(item), n = seatsLeft(x);
+    S.seatRadar.push({ ...item, title: course?.title || code, faculty: x?.faculty || "", capacity: x?.capacity || 0, lastSeats: n });
+    toast(`Watching ${code} Sec ${sec}`, "success", n ? `${n} seat${n === 1 ? " is" : "s are"} open now. You get an alert if it fills and opens again.` : "You get an alert when the course list shows an open seat.");
   }
-  if (triggered || currentRoute === "seatradar") rerender();
+  save(); return !had;
+}
+async function checkSeatRadar() {
+  if (!S.seatRadar?.length) return;
+  const sem = await plannerSem().catch(() => "");
+  await Promise.all([...new Set(S.seatRadar.map((x) => x.sem || sem))].filter(Boolean).map((x) => loadOffered(x).catch(() => null)));
+  let changed = false;
+  for (const item of S.seatRadar) {
+    const { sec } = radarSection(item), n = seatsLeft(sec); if (n === null) continue;
+    if (item.notify !== false && seatOpened(item.lastSeats, n, item.targetSeats || 1)) {
+      const title = `Seat open: ${item.code} Sec ${item.sec}`, body = `${n} seat${n > 1 ? "s" : ""} left of ${sec.capacity}. Add it on the portal before it fills.`;
+      toast(title, "success", body); logEvent("Academic", "bell", "green", title, body, "#/seatradar");
+      if (native.isNative) native.notifyNow(title, body, "#/seatradar");
+      else if ("Notification" in window && Notification.permission === "granted") try { new Notification(title, { body, icon: "/icons/icon-192.png", tag: `seat-${item.code}-${item.sec}` }); } catch { /* some browsers only allow it from a service worker */ }
+    }
+    if (item.lastSeats !== n) { Object.assign(item, { lastSeats: n, capacity: sec.capacity || item.capacity, faculty: sec.faculty || item.faculty }); changed = true; }
+  }
+  if (changed) { save({ silent: true }); if (["seatradar", "offered"].includes(currentRoute)) rerender(); }
 }
 
 /* ───────────── Boot ───────────── */
 const ctx = {
-  get S() { return S; }, resetState, pages, save, rerender, route: () => currentRoute, go, qparam, toast, openModal, closeModal, modalHead, confirmModal, modalOpen, busy,
+  get S() { return S; }, t: tr, refreshOffered, watchSeat, radarSection, resetState, pages, save, rerender, route: () => currentRoute, go, qparam, toast, openModal, closeModal, modalHead, confirmModal, modalOpen, busy,
   icon, esc, uid, $, $$, head, subHead, seg, art, swoosh, empty, bar, demoBanner, C, cloud, native, get study() { return study; }, loadDirectory, loadOffered, loadOfferedIndex, plannerSem, savePortalOffered, catalogOf: (sem) => catalog[sem], get campus() { return campus; }, get notices() { return notices; }, get community() { return community; }, get people() { return people; }, get events() { return events; }, get acal() { return acal; }, motion,
   // Feature-tile icon: an animated Kubai icon when there is one for this name, else the Phosphor icon.
   tileIcon: (ic, tone) => { const k = kubaiPlaceholder(ic, tone); return `<span class="itile ${tone}${k ? " ki" : ""}">${k || icon(ic)}</span>`; }, get attendance() { return attendanceUi; }, get charts() { return charts; }, get materials() { return materials; }, get sync() { return sync; }, content, FEATURES, countUp, get idcard() { return idcard; }, APP_VERSION, SITE, pushNow, pullNow, logEvent, PAGE_FEATURE, alarmsFor, upcomingAlarms, PAGES_SEARCH, ringAlarm, fmtBefore, scheduleReminders,

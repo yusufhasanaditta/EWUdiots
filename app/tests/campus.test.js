@@ -70,3 +70,11 @@ test("ID card OCR text → ID, name, department", () => {
   assert.equal(u.id, "2025-3-10-045"); assert.equal(u.name, "Nusrat Sample Akter");
   assert.equal(parseCardText("blurry").id, "");
 });
+
+test("every pair of buildings has directions, there and back", () => {
+  for (const a of BLOCKS) for (const b of BLOCKS) {
+    const r = route({ kind: "block", block: a.id, floor: a.top }, { kind: "block", block: b.id, floor: b.low });
+    assert.ok(r, `${a.id} to ${b.id}`);
+    assert.ok(r.steps.every((s) => s.text && !/undefined|null/.test(s.text)), `${a.id} to ${b.id}`);
+  }
+});

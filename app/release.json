@@ -1,10 +1,11 @@
 {
   "_comment": "Shown in the update prompts. Edit before each release. minVersion: apps older than this must update before they continue (use for security fixes); leave it at an old version normally.",
   "notes": [
-    "Routine: syncing keeps Fall 2026 as your current semester; next semester shows under the semester picker",
-    "Sync: choose what to read (schedule, attendance, fees, grades, offered courses) so a sync is faster",
-    "New Offered Courses page: every department's sections with seats left, time, room and faculty",
-    "Fees: next semester's new bill now shows at the top of your transactions"
+    "New Home: your next class as a trip, when to leave, today as a route, attendance meter, payments and quick actions",
+    "Portal sync card: see what changed since the last sync and re-sync just one part with a tap",
+    "Seat Watch: tap the bell on any section and get an alert when the course list shows a seat",
+    "Offered Courses shows which sections fit or clash with your classes; the Study Library has course shelves",
+    "Leave-now reminders, Bangla menus, and a fix for map directions that crashed from AB1, AB2 and AB3"
   ],
   "minVersion": "2.42.0",
   "extension": "1.8.0"

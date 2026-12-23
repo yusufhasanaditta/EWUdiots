@@ -4,6 +4,7 @@ import { readText, isImageFile } from "./ocr.js";
 import { start as portalStart, signIn as portalSignIn, readAll as portalRead, stepsFor, PARTS, ALL_PARTS } from "./portalsync.js";
 import { runAssist, planPicks, cfgProblem } from "./autoadvise.ts";
 import { apiToParsed, normSemester } from "./parser.js";
+import { syncSnap, syncDiff } from "./smart.ts";
 import { attendanceFrom, ledgerFrom, offeredCourses, marksFromPortal } from "./portaldata.ts";
 
 export function install(ctx) {
@@ -28,7 +29,12 @@ export function install(ctx) {
   const brandHead = (back) => ctx.subHead("Sync portal", "Unofficial · not affiliated with EWU", back);
   const TIPS = [["reset", "Turn your phone sideways", "or tap Desktop site in your browser so the whole table fits."], ["search", "One table per screenshot", "Zoom until the text is sharp. Several screenshots are fine."], ["shield", "Crop out private info", "We skip NID, phone and address anyway."]];
 
+  // Home's one-tap re-sync (#/sync?parts=fees): only those parts this time; the student's usual choice stays saved.
+  let once = null;
+  addEventListener("hashchange", () => { if (!location.hash.startsWith("#/sync")) once = null; }); // backing out forgets it
   pages.sync = () => {
+    const only = (ctx.qparam("parts") || "").split(",").filter((x) => ALL_PARTS.includes(x));
+    if (only.length) { history.replaceState(null, "", "#/sync"); if (!pending && !Object.keys(portal.steps).length && ctx.native.canPortalSync()) { once = only; advise = null; stage = "portal"; } }
     if (ctx.qparam("advise")) { history.replaceState(null, "", "#/sync"); stage = "portal"; advise = { result: null }; }
     if (pending) return reviewView();
     if (stage === "scan") return scanView();
@@ -233,7 +239,7 @@ export function install(ctx) {
     const s = S();
     if (s.demo) { const keep = s.study.demo ? null : s.study; const theme = s.theme; ctx.resetState(); Object.assign(ctx.S, { theme }); if (keep) ctx.S.study = keep; }
     const St = S();
-    const firstSync = !St.lastImport;
+    const firstSync = !St.lastImport, before = syncSnap(St), now = new Date().toISOString();
     const pf = Object.fromEntries(Object.entries(p.profile).filter(([, v]) => v !== "" && v !== undefined));
     ["cgpa", "creditsDone", "creditsTotal"].forEach((k) => { if (pf[k] !== undefined) pf[k] = Number(pf[k]) || undefined; });
     St.profile = Object.assign({ name: "Student", id: "", creditsTotal: 140, semester: ctx.currentSemester() }, St.profile || {}, pf, { source: p.source });
@@ -267,8 +273,12 @@ export function install(ctx) {
     if (p.degree.length) St.degree = ctx.cleanDegree(p.degree);
     if (Object.keys(p.rules).length) St.rules = { ...St.rules, ...p.rules };
     if (p.recommended.length) St.recommended = p.recommended;
-    St.demo = false; St.onboarded = true; St.lastImport = new Date().toISOString();
-    ctx.logEvent("System", "sync", "teal", "Portal synced", summary(p) ? `Imported ${summary(p)}.` : "Your data is up to date.", "#/home");
+    St.demo = false; St.onboarded = true; St.lastImport = now;
+    // For Home's sync card: when each part was last read, and what this sync changed.
+    const got = { schedule: p.routine.length || Object.keys(p.history || {}).length, attendance: p.portalAtt, fees: p.ledger || p.payments.schedule.length, academic: p.grades.length || p.degree.length, offered: p.portalOffered || p.offered.length };
+    St.syncAt = { ...St.syncAt, ...Object.fromEntries(Object.keys(got).filter((k) => got[k]).map((k) => [k, now])) };
+    St.syncLog = { at: now, first: firstSync, changes: firstSync ? [] : syncDiff(before, syncSnap(St)).slice(0, 12) };
+    ctx.logEvent("System", "sync", "teal", "Portal synced", St.syncLog.changes.length ? `${St.syncLog.changes.slice(0, 3).map((c) => c.text).join(". ")}.` : summary(p) ? `Imported ${summary(p)}.` : "Your data is up to date.", "#/home");
     ctx.save();
     ctx.study.award(firstSync ? 30 : 10, "portal synced");
     if (ctx.C.user) {
@@ -286,7 +296,7 @@ export function install(ctx) {
   const portal = { st: null, steps: {}, error: "", opening: false, id: "", saved: null };
   // Which parts to read: the student's last choice on this phone, everything the first time.
   const PARTS_KEY = "ewudiots.sync.parts";
-  const wantParts = () => { try { const v = JSON.parse(localStorage.getItem(PARTS_KEY) || "null"); return Array.isArray(v) && v.length ? v.filter((x) => ALL_PARTS.includes(x)) : ALL_PARTS; } catch { return ALL_PARTS; } };
+  const wantParts = () => { if (once) return once; try { const v = JSON.parse(localStorage.getItem(PARTS_KEY) || "null"); return Array.isArray(v) && v.length ? v.filter((x) => ALL_PARTS.includes(x)) : ALL_PARTS; } catch { return ALL_PARTS; } };
   /* Advising Assist (#/sync?advise=1): the same sign-in, then the planner's pinned sections are added in the student's
      own portal session (src/autoadvise.ts) instead of reading pages. advise = null when not in this mode. */
   let advise = null;
@@ -300,6 +310,15 @@ export function install(ctx) {
       ${r.unpinned.length ? `<div class="alert amber mt"><span class="a-ic">${icon("info")}</span><div><b>Skipped: no section pinned</b><p>${esc(r.unpinned.join(", "))}. Pin a section in the planner, then run this again.</p></div></div>` : ""}
       <div class="row mt" style="gap:8px"><a class="btn outline grow" href="#/planner">${icon("calcheck", "sm")} Back to planner</a><a class="btn primary grow" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Check on the portal</a></div></div>`;
   }
+  /* The reading progress: a line from the portal to the phone that fills as parts arrive. Updated in place, so it glides. */
+  const stepPct = () => { const v = Object.values(portal.steps); return v.length ? Math.round((100 * v.filter((x) => x === "done" || x === "skipped").length) / v.length) : 0; };
+  const stepText = () => { const now = Object.entries(portal.steps).find(([, v]) => v === "reading"); return `<b class="num">${stepPct()}%</b> ${now ? `Reading ${esc(now[0].toLowerCase())}…` : stepPct() === 100 ? "Putting it together…" : "Connecting…"}`; };
+  const stepRows = () => Object.entries(portal.steps).map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : v === "reading" ? '<i class="spin"></i>' : ""}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? "Read" : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("");
+  function paintSteps() {
+    if (ctx.route() !== "sync") return;
+    const rows = $("#ps-steps"); if (!rows) return ctx.rerender();
+    rows.innerHTML = stepRows(); $("#ps-now").innerHTML = stepText(); $("#ps-fill").style.transform = `scaleX(${stepPct() / 100})`;
+  }
   function portalView() {
     if (advise?.result) return adviseResultView();
     const id = portal.id || portal.saved?.id || S().profile?.id || (ctx.C.user?.email || "").split("@")[0].replace(/[^\d-]/g, "");
@@ -308,7 +327,7 @@ export function install(ctx) {
     const remembered = Boolean(portal.saved?.saved && portal.saved.id === id);
     return `${brandHead("#/sync")}<div style="max-width:560px;margin:0 auto">
       <div class="ps-hero"><span class="ps-lock">${icon("lock")}</span><div><h1>${advise ? `Add your pinned sections` : `Sign in to the <span class="hl">EWU portal</span>`}</h1><p class="muted">${advise ? "Sign in and answer EWU's check. Then the sections pinned in your planner are added to your advising, and we read your list back to confirm." : "Every semester's class schedule, attendance, grades, CGPA, offered courses with live seats, advisor and fees, read straight from portal.ewubd.edu."}</p></div></div>
-      ${steps.length ? `<section class="card mt ps-steps">${steps.map(([l, v]) => `<div class="ps-step ${v}"><span class="ps-dot">${v === "done" ? icon("check", "sm") : v === "skipped" ? icon("minus", "sm") : '<i class="spin"></i>'}</span><b>${esc(l)}</b><span class="xs">${v === "done" ? "Read" : v === "skipped" ? "Not available" : v === "reading" ? "Reading…" : "Waiting"}</span></div>`).join("")}</section>`
+      ${steps.length ? `<section class="card mt ps-run"><div class="ps-route" aria-hidden="true"><span class="itile purple">${icon("school")}</span><span class="ps-line"><i id="ps-fill" style="transform:scaleX(${stepPct() / 100})"></i></span><span class="itile green">${icon("phone")}</span></div><p class="small" id="ps-now" role="status">${stepText()}</p></section><section class="card mt ps-steps" id="ps-steps">${stepRows()}</section>`
       : `<form id="ps-form" class="card mt stack" novalidate autocomplete="off">
         <label class="field">Student ID<input class="input" name="id" inputmode="numeric" value="${esc(id)}" placeholder="2024-1-60-123" required></label>
         ${st && st.login === false ? `<div class="alert green">${icon("checkc")}<div><b>Already signed in to the portal on this phone</b></div></div>`
@@ -325,7 +344,7 @@ export function install(ctx) {
   }
   function mountPortal(el) {
     const P = ctx.native.PortalSync;
-    $("#sy-back", el)?.addEventListener("click", () => { if (advise) { advise = null; ctx.go("#/planner"); } stage = "pick"; Object.assign(portal, { st: null, steps: {}, error: "" }); if (ctx.native.canPortalSync()) P.close().catch(() => {}); ctx.rerender(); });
+    $("#sy-back", el)?.addEventListener("click", () => { if (advise) { advise = null; ctx.go("#/planner"); } once = null; stage = "pick"; Object.assign(portal, { st: null, steps: {}, error: "" }); if (ctx.native.canPortalSync()) P.close().catch(() => {}); ctx.rerender(); });
     $("#ps-ext", el)?.addEventListener("click", () => { stage = "ext"; ctx.rerender(); });
     $("#ps-photo", el)?.addEventListener("click", () => { stage = "pick"; method = "img"; ctx.rerender(); setTimeout(() => $("#file-in")?.click(), 60); });
     $("#ps-retry", el)?.addEventListener("click", () => { portal.error = ""; ctx.rerender(); });
@@ -342,7 +361,7 @@ export function install(ctx) {
       e.preventDefault(); const fd = new FormData(e.target), f = Object.fromEntries(fd), b = e.target.querySelector("button.primary");
       const want = fd.getAll("part").map(String);
       if (!advise && !want.length) { portal.error = "Tick at least one thing to read."; ctx.rerender(); return; }
-      if (!advise) try { localStorage.setItem(PARTS_KEY, JSON.stringify(want)); } catch { /* private mode: ask again next time */ }
+      if (!advise && !once) try { localStorage.setItem(PARTS_KEY, JSON.stringify(want)); } catch { /* private mode: ask again next time */ }
       portal.id = String(f.id || "").trim(); busy(b, true, "Signing in…");
       const useSaved = Boolean(portal.saved?.saved && portal.saved.id === portal.id && !f.password);
       const P0 = S().planner, { picks, unpinned } = planPicks(P0.courses, P0.pins || {});
@@ -359,8 +378,8 @@ export function install(ctx) {
           ctx.logEvent?.("Academic", "calcheck", res.missing.length ? "orange" : "green", "Advising Assist", `${res.done.length} of ${picks.length} sections added`, "#/planner");
           ctx.rerender(); return;
         }
-        portal.error = ""; portal.steps = {}; stepsFor(want).forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
-        const got = await portalRead(P, (label, v) => { portal.steps[label] = v; if (ctx.route() === "sync") ctx.rerender(); }, want);
+        once = null; portal.error = ""; portal.steps = {}; stepsFor(want).forEach((l) => { portal.steps[l] = "waiting"; }); ctx.rerender();
+        const got = await portalRead(P, (label, v) => { portal.steps[label] = v; paintSteps(); }, want);
         await P.close().catch(() => {});
         Object.assign(portal, { st: null, steps: {} });
         const list = [...apiToParsed(got.api), ...got.pages.map((pg) => ctx.parsePortalText(pg.text, pg.kind))];

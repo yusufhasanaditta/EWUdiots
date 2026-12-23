@@ -22,13 +22,13 @@ export function install(ctx) {
     const rows = St.history[sem], blocks = ctx.expand(rows.map((r, i) => ({ ...r, id: r.id || `h${i}` }))), next = ctx.semesterKey(sem) > ctx.semesterKey(St.routineSem);
     const courses = [...new Map(rows.slice().sort((x, y) => Number(Boolean(y.lab)) - Number(Boolean(x.lab))).map((r) => [r.code, r])).values()].sort((a, b) => a.code.localeCompare(b.code));
     return `${ctx.head("My Routine", `${esc(sem.replace("-", " "))} · ${courses.length} Courses`, semPicker(St))}
-      <div class="alert r-other ${next ? "green" : "purple"}" style="margin-bottom:12px"><span class="a-ic">${icon(next ? "sparkle" : "calendar")}</span><div class="grow"><b>${next ? "Next semester, from your portal" : "A past semester, from your portal"}</b><p>${next ? "Your advised courses for " + esc(sem.replace("-", " ")) + ". They become your routine when the semester starts." : "Read only. Your current routine is unchanged."}</p></div><button class="btn sm outline" id="r-sem-back">${icon("calendar", "sm")} Current semester</button></div>
+      <div class="alert r-other ${next ? "green" : "purple"}" style="margin-bottom:12px"><span class="a-ic">${icon(next ? "sparkle" : "calendar")}</span><div class="grow"><b>${next ? "Next semester, from your portal" : "A past semester, from your portal"}</b><p>${next ? "Your advised courses for " + esc(sem.replace("-", " ")) + ". When the semester starts, Home and this page offer to make it your routine." : "Read only. Your current routine is unchanged."}</p></div><button class="btn sm outline" id="r-sem-back">${icon("calendar", "sm")} Current semester</button></div>
       ${listView(blocks, true)}
       <section class="card mt"><h2 style="margin-bottom:6px">Courses</h2>${courses.map((r) => `<div class="lrow"><span style="width:4px;height:36px;border-radius:3px;background:${ctx.colorFor(r.code)}"></span><div class="body"><b>${esc(r.code)}${r.sec ? ` · Sec ${esc(r.sec)}` : ""}</b><span>${esc(r.title || "")}${r.faculty ? ` · ${esc(ctx.facName(r.faculty))}` : ""}</span></div><span class="xs">${esc(ctx.baseRoom(r.room) || "TBA")}</span></div>`).join("")}</section>`;
   }
   const weekStart = () => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + rWeek * 7); return d; };
   pages.routine = () => {
-    const St = S();
+    const St = S(), qs = ctx.qparam("sem"); if (qs) { rSem = qs === St.routineSem ? "" : qs; history.replaceState(null, "", "#/routine"); }
     if (rSem && rSem !== St.routineSem && St.history?.[rSem]?.length) return otherSemester(St, rSem);
     if (!St.routine.length) return `${ctx.head("My Routine", St.routineSem || "")}<div class="card">${ctx.empty("mascot-reading", "No Classes Yet", "Sync your Class Schedule, build one in the advising planner, or add classes by hand.",
       `<div class="row center"><a class="btn primary" href="#/sync">${icon("sync")} Sync Portal</a><button class="btn" id="add-class">${icon("plus")} Add Class</button></div>`)}</div>`;
@@ -40,7 +40,7 @@ export function install(ctx) {
     const range = `${ws.getDate()}${ws.getMonth() !== we.getMonth() ? " " + ws.toLocaleDateString("en-GB", { month: "short" }) : ""} – ${we.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
     const rDate = new Date(ws); rDate.setDate(ws.getDate() + W7.indexOf(rDay));
     const rOff = offOf(rDate), dayBlocks = rOff ? [] : blocks.filter((b) => b.day === rDay).sort((a, b) => a.s - b.s);
-    return `${ctx.demoBanner()}<div class="d-only">${ctx.head("My Routine", `${esc(St.routineSem || "")} · ${nCourses} Courses`,
+    return `${ctx.demoBanner()}${ctx.rolloverCard()}<div class="d-only">${ctx.head("My Routine", `${esc(St.routineSem || "")} · ${nCourses} Courses`,
       `${semPicker(St)}${ctx.seg([["grid", "Weekly View"], ["list", "List View"]], rView, "data-rv")}<button class="btn outline" id="ics-btn">${icon("plus")} Add to Google Calendar</button>`)}
       <div class="row between" style="margin-bottom:12px"><div class="row"><button class="btn sm icon-only neutral" id="wk-prev" aria-label="Previous week">${icon("chevL")}</button><button class="btn sm icon-only neutral" id="wk-next" aria-label="Next week">${icon("chevR")}</button><b>${range}</b></div>
         <div class="row"><button class="btn sm" id="add-class">${icon("plus")} Add Class</button><button class="btn sm" id="share-btn">${icon("share")} Share</button><button class="btn sm ${rWeek ? "" : "neutral"}" id="wk-now">${icon("calendar")} This Week</button></div></div>
@@ -54,10 +54,10 @@ export function install(ctx) {
         <div class="day-chips" role="group" aria-label="Day">${[0, 1, 2, 3, 4, 5, 6].map((d) => `<button data-day="${d}" aria-pressed="${rDay === d}">${DS[d]}<span class="dot ${blocks.some((b) => b.day === d) ? "" : "none"}"></span></button>`).join("")}</div>
         <div class="mt">${ctx.seg([["grid", `${icon("list")} List View`], ["cal", `${icon("calendar")} Calendar View`]], rView === "list" ? "grid" : rView === "grid" ? "grid" : "cal", "data-rvm", "fill")}</div>
         ${clashes.size ? `<div class="alert red mt"><span class="a-ic">${icon("alert")}</span><div><b>Time clash detected</b><p>Some classes overlap.</p></div></div>` : ""}
-        ${rView === "cal" ? `<div class="mt">${weekGrid(blocks, clashes, ws)}</div>` : `<div class="mt">${dayBlocks.length ? dayBlocks.map((b) => `<a class="tblock" href="#/course?c=${encodeURIComponent(b.code)}" style="--cc:${ctx.colorFor(b.code)}"><span class="tt">${ctx.fmtShort(b.s)}<br>${ctx.fmtShort(b.e)}</span><div class="min0"><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span>${esc(b.title || "")}</span><span class="xs" style="display:flex;gap:4px;align-items:center">${icon("room", "sm")} ${esc(b.room || "TBA")}</span></div>${icon("chevR")}</a>`).join("")
+        ${rView === "cal" ? `<div class="mt">${weekGrid(blocks, clashes, ws)}</div>` : `<div class="mt">${dayBlocks.length ? `<section class="card dr-card"><h2>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][rDay]} <span class="xs">${dayBlocks.length} class${dayBlocks.length > 1 ? "es" : ""}</span></h2>${ctx.dayRoute(dayBlocks, { edit: true, ...(rDate.toDateString() === new Date().toDateString() ? { now: new Date().getHours() * 60 + new Date().getMinutes() } : {}) })}</section>`
         : rOff ? `<div class="cg-off-banner"><span class="itile red">${icon("sun")}</span><div><b>${esc(ctx.acal.short(rOff))}</b><p class="small">University holiday on ${rDate.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}: no classes.</p></div></div>`
           : ctx.empty("mascot-reading", "No Classes Today", "Take a break or get ahead!", `<a class="btn sm" href="#/focus">${icon("target")} Explore Focus</a>`)}</div>
-        ${dayBlocks.length ? `<h3 class="mt">${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][rDay]} · ${dayBlocks.length} Class${dayBlocks.length > 1 ? "es" : ""}</h3><section class="card tight mt-s">${dayBlocks.map((b) => `<div class="lrow"><span style="width:4px;height:36px;border-radius:3px;background:${ctx.colorFor(b.code)}"></span><b style="width:72px">${esc(b.code)}</b><div class="body"><b style="font-size:13.5px">${esc(b.title || (b.lab ? "Lab" : "Class"))}</b><span>${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)} | ${esc(b.room || "TBA")}</span></div><button class="btn sm icon-only ghost" data-edit="${b.id}" aria-label="Edit ${esc(b.code)}">${icon("more")}</button></div>`).join("")}</section>` : ""}`}
+        `}
         <button class="btn primary block lg mt" id="ics-btn-m2">${icon("calendar")} Export to Google Calendar</button>
       </div>`;
   };
@@ -88,9 +88,10 @@ export function install(ctx) {
     </div></div>`;
   }
   function listView(blocks, ro = false) {
-    return `<div class="grid g3">${W7.filter((d) => blocks.some((b) => b.day === d)).map((d) => { const bs = blocks.filter((b) => b.day === d).sort((a, b) => a.s - b.s); return `<section class="card"><h3>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}</h3><div class="sched mt-s">${bs.map((b) => `<button class="sitem" ${ro ? "disabled" : `data-edit="${b.id}"`} style="--cc:${ctx.colorFor(b.code)};text-align:left;cursor:pointer;width:100%"><div class="grow min0"><span class="when">${ctx.fmt12(b.s)} – ${ctx.fmt12(b.e)}</span><b>${esc(b.code)}${b.lab ? " Lab" : ""}</b><span class="xs">${esc(b.room || "TBA")} · ${esc(ctx.facName(b.faculty))}</span></div>${ro ? "" : icon("edit", "sm")}</button>`).join("")}</div></section>`; }).join("")}</div>`;
+    return `<div class="grid g3">${W7.filter((d) => blocks.some((b) => b.day === d)).map((d) => { const bs = blocks.filter((b) => b.day === d).sort((a, b) => a.s - b.s); return `<section class="card"><h3>${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}</h3>${ctx.dayRoute(bs, { edit: !ro })}</section>`; }).join("")}</div>`;
   }
   pages.routine.mount = (el) => {
+    ctx.mountRollover(el); ctx.mountDayRoute(el);
     $("#r-sem", el)?.addEventListener("change", (e) => { rSem = e.target.value === S().routineSem ? "" : e.target.value; ctx.rerender(); });
     $("#r-sem-back", el)?.addEventListener("click", () => { rSem = ""; ctx.rerender(); });
     const on = (s, fn) => $$(s, el).forEach((b) => b.addEventListener("click", fn));
@@ -308,7 +309,7 @@ export function install(ctx) {
     const rec = new Set(St.recommended.map((r) => r.code)), fac = ctx.facultyIndex();
     const cu = ctx.curUi.plannerInfo(P.sem); // EWU's curriculum: which semester it sets each course in, and our suggestion for this one
     const q = pQ.trim().toUpperCase();
-    const PF = { ...P.filters, hideFull: false }; // full courses stay listed so you can watch them on Seat Radar
+    const PF = { ...P.filters, hideFull: false }; // full courses stay listed so you can watch them (Seat Watch)
     const tOK = (s) => pTime === "any" || (pTime === "morning" ? ctx.toMin(s.start) < 720 : pTime === "afternoon" ? ctx.toMin(s.start) >= 720 && ctx.toMin(s.start) < 1020 : ctx.toMin(s.start) >= 1020);
     const dOK = (s) => pDay === "all" || ctx.dayIdx(s.days).includes(Number(pDay));
     const deptMatch = (c) => pDept === "all" || (c.match(/^[A-Z]+/)?.[0] === pDept);
@@ -357,7 +358,7 @@ export function install(ctx) {
         <div class="secs" data-secs-of="${esc(code)}" hidden>${c.sections.map((x) => {
         const pin = P.pins[code] === x.sec;
         const onRadar = (S().seatRadar || []).some((r) => r.code === code && String(r.sec) === String(x.sec));
-        return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<div class="row nowrap" style="gap:4px"><button class="btn sm icon-only ${onRadar ? "primary" : "ghost"}" data-radar-add="${esc(code)}|${esc(x.sec)}" title="${onRadar ? "Watching on Seat Radar" : "Watch on Seat Radar"}" aria-label="Watch ${esc(code)} Sec ${esc(x.sec)} on Seat Radar">${icon("radar", "sm")}</button><button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div></div>`;
+        return `<div class="secrow ${pin ? "pinned" : ""}"><b>Sec ${esc(x.sec)}</b><span class="small">${(x.slots || [x].concat(x.lab ? [x.lab] : [])).map((y) => `${esc(y.days)} ${ctx.fmt12(y.start)}${y.lab ? " (lab)" : ""}`).join(", ")} · ${esc(ctx.facName(x.faculty))}${x.room ? ` · ${esc(ctx.baseRoom(x.room))}` : ""}</span>${x.seats !== undefined ? `<span class="pill ${x.seats === 0 ? "red" : x.seats < 5 ? "amber" : "green"}">${x.seats} left</span>` : "<span></span>"}<div class="row nowrap" style="gap:4px"><button class="btn sm icon-only ${onRadar ? "primary" : "ghost"}" data-radar-add="${esc(code)}|${esc(x.sec)}" title="${onRadar ? "Stop watching" : "Alert me when a seat opens"}" aria-pressed="${Boolean(onRadar)}" aria-label="Alert me when ${esc(code)} Sec ${esc(x.sec)} has a seat">${icon("bell", "sm")}</button><button class="btn sm ${pin ? "primary" : "neutral"}" data-pin="${esc(code)}|${esc(x.sec)}" aria-pressed="${pin}">${pin ? "Pinned" : "Pin"}</button></div></div>`;
       }).join("")}</div></article>`;
     };
     const crCheck = totalCr < L.min ? `<span class="pill amber">${totalCr} credits: add ${L.min - totalCr} more</span>` : totalCr > L.max ? `<span class="pill red">${totalCr} credits: ${totalCr - L.max} over</span>` : `<span class="pill green">${totalCr} credits</span>`;
@@ -399,25 +400,7 @@ export function install(ctx) {
     $$("[data-save]", el).forEach((b) => b.addEventListener("click", () => { const c = b.dataset.save; P.saved = P.saved || []; P.saved = P.saved.includes(c) ? P.saved.filter((x) => x !== c) : [...P.saved, c]; upd(); }));
     $$("[data-secs]", el).forEach((b) => b.addEventListener("click", () => { const box = $(`[data-secs-of="${CSS.escape(b.dataset.secs)}"]`, el); box.hidden = !box.hidden; }));
     $$("[data-pin]", el).forEach((b) => b.addEventListener("click", () => { const [c, s] = b.dataset.pin.split("|"); if (P.pins[c] === s) delete P.pins[c]; else { P.pins[c] = s; if (!P.courses.includes(c)) P.courses.push(c); } upd(); }));
-    $$("[data-radar-add]", el).forEach((b) => b.addEventListener("click", () => {
-      const [c, s] = b.dataset.radarAdd.split("|");
-      const St = S(); St.seatRadar = St.seatRadar || [];
-      const O = ctx.offered();
-      const course = O[c], sec = course?.sections?.find((x) => String(x.sec) === String(s));
-      const have = St.seatRadar.find((x) => x.code === c && String(x.sec) === String(s));
-      if (have) {
-        St.seatRadar = St.seatRadar.filter((x) => !(x.code === c && String(x.sec) === String(s)));
-        toast("Removed from Radar", "info", `Stopped watching ${c} Sec ${s}.`);
-      } else {
-        const seatsLeft = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : 0;
-        St.seatRadar.push({
-          code: c, sec: s, title: course?.title || c, faculty: sec?.faculty || "", capacity: sec?.capacity || 35,
-          lastSeats: seatsLeft, targetSeats: 1, notify: true, addedAt: Date.now()
-        });
-        toast("Live Radar Active!", "success", `Watching ${c} Sec ${s}. You will receive an instant notification when a seat opens!`);
-      }
-      ctx.save(); ctx.rerender();
-    }));
+    $$("[data-radar-add]", el).forEach((b) => b.addEventListener("click", () => { const [c, s] = b.dataset.radarAdd.split("|"); ctx.watchSeat(c, s, P.sem); ctx.rerender(); }));
     $$("[data-pday]", el).forEach((b) => b.addEventListener("click", () => { pDay = b.dataset.pday; ctx.rerender(); }));
     $("#p-sem", el)?.addEventListener("change", (e) => { if (P.sem !== e.target.value) { P.sem = e.target.value; P.courses = []; P.pins = {}; delete P.facPref; } ctx.save(); ctx.loadOffered(P.sem); ctx.rerender(); });
     $("#p-show", el)?.addEventListener("change", (e) => { pShow = e.target.value; ctx.rerender(); });
@@ -1115,7 +1098,7 @@ export function install(ctx) {
       <div class="section-h"><h2>Payment Deadlines</h2><button class="btn sm outline" id="f-hist">${icon("receipt")} Payment History</button></div>
       ${sched.map((p, i) => {
       const d = ctx.daysUntil(p.due), isPaid = !!St.paid[p.due] || !!p.paid, cur = next && next.due === p.due; return `<div class="inst ${cur ? "due" : ""}"><span class="n ${isPaid ? "ok" : ""}">${isPaid ? icon("check", "sm") : i + 1}</span>
-        <div class="min0"><div class="row" style="gap:8px"><b>${esc(p.label || (p.late ? `With late fee ${i}` : "Regular deadline"))}</b>${isPaid ? '<span class="pill green">Paid</span>' : d < 0 ? '<span class="pill">Passed</span>' : cur ? `<span class="pill red">Due in ${d} day${d === 1 ? "" : "s"}</span>` : ""}</div><span class="xs">Amount</span><div><b class="num">${ctx.fmtMoney(p.amount)}</b>${i ? ` <span class="xs">(+${ctx.fmtMoney(p.amount - sched[0].amount)} late fee)</span>` : ""}</div></div>
+        <div class="min0"><div class="row" style="gap:8px"><b>${esc(p.label || (p.late ? `With late fee ${i}` : "Regular deadline"))}</b>${isPaid ? '<span class="pill green">Paid</span>' : d < 0 ? '<span class="pill">Passed</span>' : cur ? `<span class="pill red">Due in ${d} day${d === 1 ? "" : "s"}</span>` : ""}</div><span class="xs">Amount</span><div><b class="num">${ctx.fmtMoney(p.amount)}</b>${i ? ` <span class="xs late-add">+${ctx.fmtMoney(p.amount - sched[0].amount)} late fee</span>` : ""}</div></div>
         <div style="text-align:right"><span class="xs">Due Date</span><div class="small"><b>${ctx.fmtDate(p.due)}</b></div>${!p.late ? `<button class="btn sm ${isPaid ? "neutral" : "primary"} mt-s" data-paid="${p.due}">${isPaid ? "Mark unpaid" : `${icon("check")} Mark as paid`}</button>` : ""}</div></div>`;
     }).join("")}
       ${feeRows().length ? `<section class="card mt"><h2 style="margin-bottom:6px">Fee Breakdown</h2>${feeRows().map(([l, v]) => `<div class="lrow" style="min-height:44px"><span class="itile sm purple">${icon("receipt")}</span><span class="body"><b style="font-weight:500">${l}</b></span><b class="num">${ctx.fmtMoney(v)}</b></div>`).join("")}</section>` : ""}
@@ -1147,217 +1130,6 @@ export function install(ctx) {
       <p class="xs mt">EWUdiots doesn't take payments. Pay through the banks or mobile-banking biller listed on your official advising slip.</p></div>`;
   };
   pages.fee.mount = (el) => { const b = $("#fd-paid", el); b && b.addEventListener("click", () => { const k = (S().payments.schedule || []).slice().sort((a, c) => a.due.localeCompare(c.due))[0].due; if (S().paid[k]) delete S().paid[k]; else S().paid[k] = new Date().toISOString(); ctx.save(); ctx.rerender(); toast(S().paid[k] ? "Marked as paid" : "Marked as unpaid", "success"); }); };
-
-  /* ═════════════ LIVE SEAT VACANCY RADAR ═════════════ */
-  pages.seatradar = () => {
-    ctx.plannerSem().then((sem) => ctx.loadOffered(sem));
-    const St = S(), radar = (St.seatRadar = St.seatRadar || []);
-    const O = ctx.offered();
-    const offeredCodes = Object.keys(O).sort();
-
-    return `${ctx.subHead("Live Seat Radar", "Instant alerts when seats open up", "#/more")}
-      <div style="max-width:860px;margin:0 auto">
-        <section class="card" style="border-left:4px solid var(--accent);background:linear-gradient(135deg, var(--card), var(--card-subtle))">
-          <div class="row between nowrap" style="gap:14px">
-            <div class="row nowrap" style="gap:12px;align-items:center">
-              <span class="itile teal pulse" style="width:44px;height:44px">${icon("radar")}</span>
-              <div>
-                <b style="font-size:17px">24/7 Seat Vacancy Radar</b>
-                <p class="small muted" style="margin:2px 0 0">Monitors full and high-demand sections continuously. Get an instant sound &amp; push notification the second a student drops.</p>
-              </div>
-            </div>
-            <span class="pill green" style="align-self:flex-start;white-space:nowrap"><span class="pulse-dot"></span> Active</span>
-          </div>
-          <div class="row mt-s" style="gap:8px">
-            <button class="btn sm ghost" id="radar-check-now">${icon("sync", "sm")} Refresh Seat Counts</button>
-            <button class="btn sm ghost" id="radar-test-alert">${icon("bell", "sm")} Test Notification</button>
-            <a class="btn sm outline" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Open Portal</a>
-          </div>
-        </section>
-
-        <section class="card mt">
-          <div class="card-h">
-            <h2>Add Course to Watchlist</h2>
-          </div>
-          <form id="radar-add-form" class="stack">
-            <div class="grid g2" style="gap:10px">
-              <label class="field">
-                <span class="xs bold">Course</span>
-                <select class="select sm block" id="radar-course" required>
-                  <option value="">${offeredCodes.length ? "Select course…" : "Loading courses from portal…"}</option>
-                  ${offeredCodes.map((c) => `<option value="${esc(c)}">${esc(c)} - ${esc(O[c]?.title || "")}</option>`).join("")}
-                </select>
-              </label>
-              <label class="field">
-                <span class="xs bold">Section</span>
-                <select class="select sm block" id="radar-sec" required disabled>
-                  <option value="">Select a course first</option>
-                </select>
-              </label>
-            </div>
-            <button class="btn primary mt-xs" type="submit" id="radar-submit-btn" disabled>${icon("plus")} Start Watching Section</button>
-          </form>
-        </section>
-
-        <div class="section-h mt-l">
-          <h2>Watched Sections (${radar.length})</h2>
-          ${radar.length ? `<button class="btn sm ghost danger-soft" id="radar-clear-all">${icon("trash", "sm")} Clear Watchlist</button>` : ""}
-        </div>
-
-        ${radar.length ? `
-          <div class="stack" style="gap:10px" id="radar-list">
-            ${radar.map((item) => {
-      const course = O[item.code];
-      const sec = course?.sections?.find((s) => String(s.sec) === String(item.sec));
-      const currentSeats = sec ? Math.max(0, (sec.capacity || 0) - (sec.consumed || sec.enrolled || 0)) : (item.lastSeats || 0);
-      const capacity = sec?.capacity || item.capacity || 35;
-      const hasSeats = currentSeats > 0;
-      const fac = sec?.faculty || item.faculty || "TBA";
-      const timeStr = sec ? `${ctx.dayIdx(sec.days).map((d) => DS[d]).join(", ")} ${ctx.fmt12(sec.start)} – ${ctx.fmt12(sec.end)}` : "";
-
-      return `<article class="card row nowrap between" style="gap:14px;border-left:4px solid ${hasSeats ? "var(--green)" : "var(--red)"};align-items:center">
-                <div class="min0 grow">
-                  <div class="row nowrap" style="gap:8px;align-items:center;margin-bottom:4px">
-                    <b style="font-size:17px">${esc(item.code)}</b>
-                    <span class="pill purple">Sec ${esc(item.sec)}</span>
-                    <span class="pill ${hasSeats ? "green pulse" : "red"}">${hasSeats ? `${currentSeats} Seat${currentSeats > 1 ? "s" : ""} OPEN!` : `FULL (0/${capacity})`}</span>
-                  </div>
-                  <div class="small ellipsis" style="color:var(--text)">${esc(item.title || course?.title || "")}</div>
-                  <div class="xs muted mt-xs">${icon("user", "sm")} ${esc(ctx.facName(fac))} ${timeStr ? `· ${icon("calendar", "sm")} ${esc(timeStr)}` : ""} ${sec?.room ? `· ${icon("room", "sm")} ${esc(sec.room)}` : ""}</div>
-                  ${hasSeats ? `<div class="mt-s"><a class="btn sm primary" href="https://portal.ewubd.edu" target="_blank" rel="noopener">${icon("external", "sm")} Register on Portal Now</a></div>` : `<p class="xxs muted mt-xs" style="margin:4px 0 0">Radar pinging EWU servers. You will be alerted instantly when seats drop.</p>`}
-                </div>
-                <div class="row nowrap" style="gap:6px">
-                  <button class="btn sm icon-only ghost" data-radar-rm="${esc(item.code)}|${esc(item.sec)}" aria-label="Remove ${esc(item.code)} Sec ${esc(item.sec)} from radar">${icon("trash")}</button>
-                </div>
-              </article>`;
-    }).join("")}
-          </div>`
-        : `<div class="card">${ctx.empty("icon:radar", "No sections being watched", "Add sections of courses you want to register for, or tap the radar icon next to any section in the Advising Planner.", `<a class="btn primary" href="#/planner">${icon("calcheck")} Open Advising Planner</a>`)}</div>`
-      }
-      </div>`;
-  };
-
-  pages.seatradar.mount = (el) => {
-    const St = S();
-    const cSelect = $("#radar-course", el);
-    const sSelect = $("#radar-sec", el);
-    const submitBtn = $("#radar-submit-btn", el);
-
-    const populateCourses = () => {
-      if (!cSelect) return false;
-      const curO = ctx.offered();
-      const codes = Object.keys(curO).sort();
-      if (!codes.length) return false;
-      const curVal = cSelect.value;
-      cSelect.innerHTML = `<option value="">Select course…</option>` +
-        codes.map((c) => `<option value="${esc(c)}">${esc(c)} - ${esc(curO[c]?.title || "")}</option>`).join("");
-      if (curVal && curO[curVal]) {
-        cSelect.value = curVal;
-      }
-      return true;
-    };
-
-    if (!Object.keys(ctx.offered()).length) {
-      ctx.plannerSem().then((sem) => ctx.loadOffered(sem)).then(() => {
-        populateCourses();
-      }).catch(() => { });
-    }
-
-    cSelect?.addEventListener("change", () => {
-        const c = (cSelect.value || "").trim().toUpperCase();
-        const curO = ctx.offered();
-        if (!c) {
-          sSelect.innerHTML = `<option value="">Select a course first</option>`;
-          sSelect.disabled = true;
-          submitBtn.disabled = true;
-          return;
-        }
-        const sections = curO[c]?.sections || [];
-        if (sections.length) {
-          sSelect.innerHTML = sections.map((s) => {
-            const seatsLeft = Math.max(0, (s.capacity || 0) - (s.consumed || s.enrolled || 0));
-            return `<option value="${esc(s.sec)}">Sec ${esc(s.sec)} · ${esc(ctx.facName(s.faculty))} (${seatsLeft} / ${s.capacity || 35} seats)</option>`;
-          }).join("");
-        } else {
-          sSelect.innerHTML = Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}">Section ${i + 1}</option>`).join("");
-        }
-        sSelect.disabled = false;
-        submitBtn.disabled = false;
-      });
-
-    $("#radar-add-form", el)?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const code = (cSelect.value || "").trim().toUpperCase();
-      const sec = (sSelect.value || "").trim();
-      if (!code || !sec) return;
-      St.seatRadar = St.seatRadar || [];
-      if (St.seatRadar.some((x) => x.code === code && String(x.sec) === String(sec))) {
-        toast("Already watching", "info", `${code} Section ${sec} is already in your radar watchlist.`);
-        return;
-      }
-      const curO = ctx.offered();
-      const course = curO[code];
-      const secObj = course?.sections?.find((s) => String(s.sec) === String(sec));
-      const seatsLeft = secObj ? Math.max(0, (secObj.capacity || 0) - (secObj.consumed || secObj.enrolled || 0)) : 0;
-      St.seatRadar.push({
-        code,
-        sec,
-        title: course?.title || code,
-        faculty: secObj?.faculty || "",
-        capacity: secObj?.capacity || 35,
-        lastSeats: seatsLeft,
-        targetSeats: 1,
-        notify: true,
-        addedAt: Date.now()
-      });
-      ctx.save();
-      toast("Added to Seat Radar!", "success", `Now actively watching ${code} Sec ${sec}.`);
-      ctx.rerender();
-    });
-
-    $$("[data-radar-rm]", el).forEach((b) => b.addEventListener("click", () => {
-      const [c, s] = b.dataset.radarRm.split("|");
-      St.seatRadar = (St.seatRadar || []).filter((x) => !(x.code === c && String(x.sec) === String(s)));
-      ctx.save();
-      toast("Removed from Radar", "info", `Stopped watching ${c} Sec ${s}.`);
-      ctx.rerender();
-    }));
-
-    $("#radar-clear-all", el)?.addEventListener("click", () => {
-      ctx.confirmModal("Clear Watchlist?", "Remove all watched course sections from the Seat Radar?", "Clear All", () => {
-        St.seatRadar = [];
-        ctx.save();
-        ctx.rerender();
-        toast("Watchlist cleared", "info");
-      });
-    });
-
-    $("#radar-check-now", el)?.addEventListener("click", async () => {
-      const btn = $("#radar-check-now", el);
-      ctx.busy(btn, true, "Checking…");
-      const sem = St.planner?.sem || St.planner?.offeredSem || (await ctx.plannerSem().catch(() => ""));
-      if (sem) await ctx.loadOffered(sem).catch(() => { });
-      if (ctx.checkSeatRadar) await ctx.checkSeatRadar().catch(() => { });
-      ctx.busy(btn, false);
-      toast("Radar Synced", "success", "Updated live seat numbers from the portal.");
-      ctx.rerender();
-    });
-
-    $("#radar-test-alert", el)?.addEventListener("click", () => {
-      const title = "Seat alert: CSE103 Sec 01!";
-      const body = "1 seat just opened up (1/35)! Tap to register before it fills.";
-      toast(title, "success", body);
-      if ("Notification" in window) {
-        if (Notification.permission === "granted") {
-          try { new Notification(title, { body, icon: "/icons/icon-192.png" }); } catch { /* ignore */ }
-        } else {
-          ctx.enableNotifications().then(() => {
-            try { new Notification(title, { body, icon: "/icons/icon-192.png" }); } catch { /* ignore */ }
-          });
-        }
-      }
-    });
-  };
 
   /* ═════════════ REVERSE CGPA & WAIVER TARGETER ═════════════ */
   pages.targeter = () => {

@@ -51,7 +51,7 @@ imported last in `main.js`, selectors prefixed with `html` to win).
 
 Feature map (verify against the code; it grows):
 - **Student app:**
-  - Daily: Home (next class with rising-bubble tide and start clock, quick tiles, today's schedule, news), Routine
+  - Daily: Home (`ui-dash.js`: trip card for the next class, quick actions, status chips, today's route, attendance meter, payments, portal sync card, news), Routine
     (week, list and calendar; Google Calendar export; share), Deadlines, Exam planner, Focus timer, Flashcards,
     Trophy room, Notifications, Class alarms.
   - Courses and grades: My Courses (this semester, Semesters from EWU's flowchart, completed, still to take, road map,

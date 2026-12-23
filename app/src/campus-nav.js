@@ -95,7 +95,7 @@ function describe(a, b, hops, g) {
     } else if (h.kind === "cross" && n.kind === "link") {
       const into = n.between.find((x) => x !== p.block);
       add("arrow", `Cross into ${blockById(into).name} on the ${floorLabel(n.f)}`, h.s + (hops[i + 1]?.s || 0)); i++;
-    } else if (h.kind === "street") add("map", `Walk about ${Math.round(h.s * WALK)} m to ${blockById(n.block).name} (outside the main campus)`, h.s);
+    } else if (h.kind === "street") add("map", `Walk about ${Math.round(h.s * WALK)} m to ${n.block ? `${blockById(n.block).name} (outside the main campus)` : n.name}`, h.s); // coming back, the street ends at a gate
     else if (h.kind === "enter") add("door", n.kind === "core" ? `Enter ${blockById(n.block).name}${blockById(n.block).lobby ? ` at ${blockById(n.block).lobby}` : ""}` : `Leave ${blockById(p.block).name} to the courtyard routes`, h.s);
     else if (h.kind === "out") add("map", "Walk along the campus access route", h.s);
     else if (h.kind === "inside" && i === hops.length - 1) add("door", `Walk to the ${b.room ? "room" : "floor centre"}`, h.s);

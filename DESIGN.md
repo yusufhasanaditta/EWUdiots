@@ -95,7 +95,10 @@ Animate `transform` and `opacity` only (blobs may also blur). Everything stops u
 | Count up | big numbers | 0 → value in 700ms on first view |
 | Aurora | hero surfaces | blobs drift 18–26s, alternate |
 | Tide | class in progress, focus timer, website QR card | `tide.ts`: liquid rises with time (`--fill`), two waves, bubbles |
-| Hourglass | next class within 24 h | `tide.ts`: glass sways in 3D, the top bulb empties over the last hour (`--sand`), a stream falls while it runs; card breathes in the last 5 min |
+| Hourglass | trip card, last hour before class | `tide.ts`: the top bulb empties over the last hour (`--sand`), a stream falls while it runs |
+| Trip card | Home: the next class, the one bright element there | `ui-dash.js`: leave home → class starts → ends as stops on a road; the lime part (`--go`) is how far along you are |
+| Day route | Home (Today), Routine list | `ctx.dayRoute(blocks, { now, day, edit })` + `ctx.mountDayRoute(el)`: classes are stops, free time is dashed road |
+| First view | Home cards and quick actions | `.page-first`: 280ms rise, 35ms stagger, only when the screen opens, never on a re-render |
 | Sheet drag | every bottom sheet on phones | `gestures.ts`: grab the handle or header, the sheet follows the finger; past 30% or a quick flick closes it, otherwise it springs back on the drawer curve |
 | Haptic tick | ticked boxes, success toasts | `gestures.ts` `haptic()`: decisions only, never every tap |
 | Title morph | course card → course page | View Transitions: the card's code becomes the hero title (`view-transition-name: course-title`) |

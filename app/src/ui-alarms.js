@@ -13,6 +13,11 @@ export function install(ctx) {
   const add = (list, m) => { m = Math.round(m); if (!(m >= 1 && m <= 720)) { toast("Choose between 1 minute and 12 hours", "warn"); return list; } if (list.includes(m)) return list; if (list.length >= MAX) { toast(`Up to ${MAX} alarms per class`, "warn"); return list; } return [...list, m]; };
   const saved = (msg = "Alarms saved") => { ctx.save(); ctx.scheduleReminders(); toast(msg, "success"); ctx.rerender(); };
 
+  /* Travel time from home: a "time to leave" reminder before the first class of the day (src/smart.ts leaveBy). */
+  const TRAVEL = [0, 15, 30, 45, 60, 90, 120];
+  const travelCard = () => { const v = Number(S().settings.travelMin) || 0; return `<section class="card mt" id="al-travel"><div class="card-h"><h2>Leave-now reminder</h2><span class="xs">First class of the day</span></div>
+      <p class="small muted">How long does it take you to reach campus? We remind you to leave with 5 minutes to spare.</p>
+      <div class="al-presets mt-s" role="group" aria-label="Travel time">${TRAVEL.map((m) => `<button type="button" class="chip" data-travel="${m}" aria-pressed="${v === m}">${m ? ctx.fmtBefore(m) : "Off"}</button>`).join("")}</div></section>`; };
   pages.alarms = () => {
     const a = A(), dropped = new Set((S().dropped || []).map((d) => d.code));
     const courses = [...new Map(S().routine.map((r) => [r.code, r])).values()].filter((c) => !dropped.has(c.code));
@@ -21,6 +26,7 @@ export function install(ctx) {
       <section class="card al-hero"><div class="row nowrap"><span class="al-bell${a.on ? " on" : ""}" aria-hidden="true">${icon("bell")}</span><div class="grow"><b style="font-size:17px">${a.on ? "Alarms are on" : "Alarms are off"}</b><p class="small muted">${a.on ? `${a.offsets.map(ctx.fmtBefore).join(" and ")} before each class${Object.keys(a.perCourse).length ? `, custom for ${Object.keys(a.perCourse).length} course${Object.keys(a.perCourse).length > 1 ? "s" : ""}` : ""}.` : "Turn on to get warned before your classes."}</p></div>
         <label class="switch"><input type="checkbox" id="al-on" ${a.on ? "checked" : ""} aria-label="Class alarms on"></label></div>
         ${a.on && !perm ? `<div class="alert amber mt-s"><span class="a-ic">${icon("alert")}</span><div class="grow"><b>Allow notifications</b><p>So alarms can ring when the app is closed.</p></div><button class="btn sm primary" id="al-allow">Allow</button></div>` : ""}</section>
+      ${travelCard()}
       ${a.on ? `<section class="card mt"><div class="card-h"><h2>Every class</h2><span class="xs">Up to ${MAX} alarms</span></div>
         <div class="al-chips" id="al-def">${chips(a.offsets, "data-rm")}</div>${picker("d")}</section>
       <section class="card mt"><div class="card-h"><h2>Per course</h2><span class="xs">Different times for some courses</span></div>
@@ -33,6 +39,8 @@ export function install(ctx) {
   };
   pages.alarms.mount = (el) => {
     const a = A();
+    $$("[data-travel]", el).forEach((b) => b.addEventListener("click", async () => { S().settings.travelMin = Number(b.dataset.travel); if (S().settings.travelMin && !S().settings.notify) await ctx.enableNotifications(); saved(S().settings.travelMin ? "Leave-now reminder on" : "Leave-now reminder off"); }));
+    if (ctx.qparam("travel")) { history.replaceState(null, "", "#/alarms"); $("#al-travel", el)?.scrollIntoView({ block: "center" }); }
     $("#al-on", el)?.addEventListener("change", async (e) => { a.on = e.target.checked; if (a.on && !S().settings.notify) await ctx.enableNotifications(); saved(a.on ? "Alarms on" : "Alarms off"); });
     $("#al-allow", el)?.addEventListener("click", async () => { await ctx.enableNotifications(); ctx.scheduleReminders(); ctx.rerender(); });
     $("#al-ring", el)?.addEventListener("change", (e) => { a.ring = e.target.checked; saved(); });

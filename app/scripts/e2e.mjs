@@ -8,7 +8,8 @@ const CHROME = process.env.CHROME || "C:/Program Files/Google/Chrome/Application
 const PORT = 4177, BASE = `http://localhost:${PORT}`;
 const errors = [], results = [];
 const check = (name, ok, extra = "") => { results.push(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  — " + extra : ""}`); if (!ok) process.exitCode = 1; };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const SLOW = Number(process.env.SLOW) || 1; // SLOW=4 on a loaded machine: every wait takes that much longer
+const wait = (ms) => new Promise((r) => setTimeout(r, ms * SLOW));
 const SCHEDULE = `Hi, Rafi Ahmed Chowdhury
 Fall-2026
 Serial\tCourse\tSection\tCredits\tTiming\tRoom No.\tWithDraw Status\tDrop Status\tFaculty Initial\tFaculty Name\tFaculty Email
@@ -25,7 +26,7 @@ p.on("pageerror", (e) => errors.push(process.env.STACK ? e.stack : e.message)); 
 p.on("console", (m) => { if (m.type() === "error" && !/fonts\.g|favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); });
 p.on("dialog", (d) => d.dismiss());
 // Screen changes animate (View Transitions), so wait until the new screen is painted before reading it.
-const painted = (h) => p.waitForFunction((x) => { const id = x.replace(/^#\/?/, "").split("?")[0] || "home"; const pg = document.querySelector("[data-page]")?.dataset.page; return pg === id || ["off", "welcome", "notfound", "profile"].includes(pg); }, { timeout: 4000 }, h).catch(() => {});
+const painted = (h) => p.waitForFunction((x) => { const id = x.replace(/^#\/?/, "").split("?")[0] || "home"; const pg = document.querySelector("[data-page]")?.dataset.page; return pg === id || ["off", "welcome", "notfound", "profile"].includes(pg); }, { timeout: 4000 * SLOW }, h).catch(() => {});
 const go = async (h) => { await p.evaluate((x) => { location.hash = x; }, h); await painted(h); await wait(350); };
 const click = async (sel) => { await p.$eval(sel, (el) => el.click()); await wait(300); };
 const text = () => p.$eval("body", (b) => b.innerText);

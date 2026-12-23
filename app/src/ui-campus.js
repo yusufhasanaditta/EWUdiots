@@ -1,5 +1,6 @@
 /* Campus screens: study vault (+ file detail), free rooms, faculty directory (+ profile & reviews), cover page. */
 import { byBest, stars as starAvg } from "./vaultrank.ts";
+import { shelves, topTags, tagsOf } from "./smart.ts";
 export function install(ctx) {
   const { pages, icon, esc, $, $$, toast, openModal, closeModal, modalHead, confirmModal, busy } = ctx;
   const S = () => ctx.S;
@@ -16,7 +17,7 @@ export function install(ctx) {
   const ftype = (v) => { if (isLink(v)) return `<span class="ftype link" aria-hidden="true">LINK</span>`; const e = ext(v); const k = e === "ppt" ? "ppt" : e === "doc" ? "doc" : e === "zip" ? "zip" : /png|jpg/.test(e) ? "img" : "pdf"; return `<span class="ftype ${k}" aria-hidden="true">${k.toUpperCase()}</span>`; };
   const GROUP = (t) => (t === "Notes" ? "Lecture Notes" : t === "Past paper" ? "Past Papers" : t === "Slides" ? "Slides" : t === "Lab" ? "Lab Manuals" : "Others");
   const ago = (d) => { if (!d) return ""; const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 60 ? "just now" : m < 1440 ? `${Math.round(m / 60)} hours ago` : m < 10080 ? `${Math.round(m / 1440)} days ago` : ctx.fmtDate(d); };
-  let vTab = "All", vQ = "", vMine = false, vTop = false, vSem = "";
+  let vTab = "All", vQ = "", vMine = false, vTop = false, vSem = "", vCourse = "", vTag = "";
   const vaultItems = () => (live() ? C.vault || [] : S().demo ? ctx.DEMO.vault : []);
   pages.vault = () => {
     const qp = ctx.qparam("q"); if (qp) { vQ = qp; history.replaceState(null, "", "#/vault"); }
@@ -25,10 +26,10 @@ export function install(ctx) {
     if (vSem && !sems.includes(vSem)) vSem = "";
     // Every word must match; course codes match with or without the space ("CSE 103" finds CSE103).
     const words = vQ.toLowerCase().split(/\s+/).filter(Boolean), hay = (v) => `${v.title} ${v.course} ${String(v.course).replace(/(\D)(\d)/, "$1 $2")} ${v.type} ${v.topic || ""} ${v.faculty || ""} ${v.semester || ""} ${v.description || ""}`.toLowerCase();
-    const list = items.filter((v) => (vTab === "All" || (vTab === "Saved" ? saved.has(v.id) : GROUP(v.type) === vTab)) && (!vMine || mine.has(v.course)) && (!vSem || v.semester === vSem) && words.every((w) => hay(v).includes(w)));
+    const list = items.filter((v) => (vTab === "All" || (vTab === "Saved" ? saved.has(v.id) : GROUP(v.type) === vTab)) && (!vMine || mine.has(v.course)) && (!vSem || v.semester === vSem) && (!vCourse || v.course === vCourse) && (!vTag || tagsOf(v).includes(vTag)) && words.every((w) => hay(v).includes(w)));
     const popular = items.slice().sort(byBest).slice(0, 6);
     const latest = list.slice().sort((a, b) => (vTop ? byBest(a, b) : 0) || new Date(b.created_at || 0) - new Date(a.created_at || 0));
-    const filtered = vQ || vTab !== "All" || vSem || vMine;
+    const filtered = vQ || vTab !== "All" || vSem || vMine || vCourse || vTag, shelf = shelves(items, mine), tags = topTags(vCourse ? items.filter((v) => v.course === vCourse) : items);
     const headHtml = ctx.head("Study Library", "Notes, past papers, resources — by students, for students.", live() ? `<button class="btn primary" id="v-up">${icon("upload")} Upload</button>` : "");
     if (!items.length && !(live() && !C.vault)) {
       const why = !ctx.cloud.enabled ? ["icon:cloudoff", "The shared vault isn't connected yet", "The study vault needs the EWUdiots online service, which isn't connected in this build. Everything else works on your device."]
@@ -41,7 +42,9 @@ export function install(ctx) {
       <div class="row nowrap mt"><div class="searchbar grow">${icon("search")}<input class="input" id="v-q" type="search" placeholder="Search notes, courses, topics…" value="${esc(vQ)}" aria-label="Search vault"></div><button class="icon-btn" id="v-mine" aria-pressed="${vMine}" aria-label="Only my courses" title="Only my courses" style="${vMine ? "background:var(--primary-l);color:var(--primary)" : ""}">${icon("sliders")}</button></div>
       ${sems.length ? `<div class="row nowrap mt-s"><select class="select grow min0" id="v-sem" aria-label="Semester">${[["", "All semesters"], ...sems.map((x) => [x, x.replace("-", " ")])].map(([v, l]) => `<option value="${esc(v)}" ${v === vSem ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>` : ""}
       ${live() && !C.vault ? `<div class="grid g3 mt">${[1, 2, 3].map(() => '<div class="skel" style="height:140px"></div>').join("")}</div>` : `
-      ${vTab === "All" && !vQ && popular.length ? `<div class="section-h"><h2>Popular This Week</h2></div><div class="hscroll">${popular.map((v) => `<a class="popcard" href="#/file?id=${encodeURIComponent(v.id)}">${ftype(v)}<b style="margin-top:8px">${esc(v.course)}</b><span class="small">${esc(v.title)}</span><span class="xs">${esc(v.type)} · ${sizeOf(v)}</span><span class="stats"><span>${icon("thumb")} ${v.votes}</span>${starAvg(v) ? `<span>${icon("star")} ${starAvg(v)}</span>` : ""}${saved.has(v.id) ? `<span>${icon("bookmark")}</span>` : ""}</span></a>`).join("")}</div>` : ""}
+      ${shelf.length > 1 ? `<div class="section-h"><h2>Shelves</h2>${vCourse ? '<button class="chip" data-shelf="">All courses</button>' : ""}</div><div class="hscroll vs-row" role="group" aria-label="Course shelves">${shelf.map((x) => `<button class="vs" data-shelf="${esc(x.course)}" aria-pressed="${vCourse === x.course}" style="--cc:${ctx.colorFor(x.course)}"><b>${esc(x.course)}</b><span>${x.n} item${x.n === 1 ? "" : "s"}${x.mine ? " · yours" : ""}</span></button>`).join("")}</div>` : ""}
+      ${tags.length ? `<div class="chips mt-s" role="group" aria-label="Topics">${tags.map((x) => `<button class="chip" data-vtag="${esc(x)}" aria-pressed="${vTag === x}">${esc(x)}</button>`).join("")}</div>` : ""}
+      ${vTab === "All" && !filtered && popular.length ? `<div class="section-h"><h2>Popular This Week</h2></div><div class="hscroll">${popular.map((v) => `<a class="popcard" href="#/file?id=${encodeURIComponent(v.id)}">${ftype(v)}<b style="margin-top:8px">${esc(v.course)}</b><span class="small">${esc(v.title)}</span><span class="xs">${esc(v.type)} · ${sizeOf(v)}</span><span class="stats"><span>${icon("thumb")} ${v.votes}</span>${starAvg(v) ? `<span>${icon("star")} ${starAvg(v)}</span>` : ""}${saved.has(v.id) ? `<span>${icon("bookmark")}</span>` : ""}</span></a>`).join("")}</div>` : ""}
       <div class="section-h"><h2>${filtered ? `${latest.length} result${latest.length === 1 ? "" : "s"}` : vTop ? "Best First" : "Latest Uploads"}</h2><button class="chip" id="v-top" aria-pressed="${vTop}">${icon("star", "sm")} Best first</button></div>
       ${latest.length ? `<section class="card tight">${latest.slice(0, 50).map((v) => `<a class="lrow" href="#/file?id=${encodeURIComponent(v.id)}">${ftype(v)}<span class="body"><b>${esc(v.course)} - ${esc(v.title)}${v.verified ? ` <span class="pill green">${icon("checkc", "sm")} Verified</span>` : ""}</b><span>${v.mine ? "Shared by you" : esc(v.type)}${v.created_at ? ` · ${ago(v.created_at)}` : ""}</span><span class="row mt-s" style="gap:6px"><span class="tag">${esc(v.course)}</span><span class="tag">${esc(GROUP(v.type))}</span>${v.semester ? `<span class="tag">${esc(v.semester.replace("-", " "))}</span>` : ""}</span></span><span class="meta"><span class="row nowrap" style="gap:4px">${icon("thumb", "sm")} ${v.votes}</span>${starAvg(v) ? `<span class="row nowrap" style="gap:4px">${icon("star", "sm")} ${starAvg(v)}</span>` : `<span>${sizeOf(v)}</span>`}</span></a>`).join("")}</section>`
         : `<div class="card">${ctx.empty("icon:search", "No Results Found", "Try a different keyword or filter.", `<button class="btn" id="v-clear">Clear Filters</button>`)}</div>`}`}`;
@@ -52,9 +55,11 @@ export function install(ctx) {
     $$("[data-vt]", el).forEach((b) => b.addEventListener("click", () => { vTab = b.dataset.vt; ctx.rerender(); }));
     const on = (s, fn) => $$(s, el).forEach((b) => b.addEventListener("click", fn));
     on("#v-mine", () => { vMine = !vMine; ctx.rerender(); toast(vMine ? "Showing your courses only" : "Showing all courses", "info"); });
+    on("[data-shelf]", (e) => { const c = e.currentTarget.dataset.shelf; vCourse = vCourse === c ? "" : c; vTag = ""; ctx.rerender(); });
+    on("[data-vtag]", (e) => { const x = e.currentTarget.dataset.vtag; vTag = vTag === x ? "" : x; ctx.rerender(); });
     on("#v-top", () => { vTop = !vTop; ctx.rerender(); });
     $("#v-sem", el)?.addEventListener("change", (e) => { vSem = e.target.value; ctx.rerender(); });
-    on("#v-clear", () => { vQ = ""; vTab = "All"; vMine = false; vTop = false; vSem = ""; ctx.rerender(); });
+    on("#v-clear", () => { vQ = ""; vTab = "All"; vMine = false; vTop = false; vSem = ""; vCourse = ""; vTag = ""; ctx.rerender(); });
     on("#v-up, #v-up2", () => ctx.materials.share("", {}));
     if (live() && !C.vault) loadVault();
     if (ctx.qparam("up") && live()) { history.replaceState(null, "", "#/vault"); setTimeout(() => ctx.materials.share("", {})); }
