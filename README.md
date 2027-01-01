@@ -6,7 +6,7 @@ An unofficial app for East West University students: class routine, attendance, 
 
 ## Download
 
-Current version: 2.47.0
+Current version: 2.47.1
 
 | | |
 |---|---|
